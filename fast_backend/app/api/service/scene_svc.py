@@ -8,8 +8,8 @@ Villages outside the LULC extent fall back to an estimate: the parcels closest t
 parcels are taken as built-up until they cover the village's surveyed built-up area."""
 import json
 import re
+import threading
 import urllib.parse
-from functools import lru_cache
 
 import geopandas as gpd
 import numpy as np
@@ -17,13 +17,17 @@ import shapely
 from fastapi import HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from pyproj import Transformer
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.service.geoserver_svc import emission_rasters, factors
 from app.api.service.geoserver_svc.geoserver import DEM_LAYER, WORKSPACE, ows_get
 from app.api.service.village_svc import village_svc
+from app.conf.settings import settings
+from app.database.models import VillageBoundary
 
 PARCEL_LAYER = "khasra_parcels"
+GPKG_PATH = settings.MEDIA_DIR / "Smulation data" / "varanasi.gpkg"
 SIMPLIFY_M = 1.0
 NEIGHBOUR_M = 100.0     # radius for the parcel-density count that locates the settlement core (fallback)
 MAX_HOUSES = 150        # house markers drawn; each stands for several households in big villages
@@ -41,15 +45,26 @@ _TO_UTM = Transformer.from_crs(4326, 32644, always_xy=True)
 _TO_LONLAT = Transformer.from_crs(32644, 4326, always_xy=True)
 _TO_DEM = Transformer.from_crs(32644, 3395, always_xy=True)
 
+_CACHE_LOCK = threading.Lock()
+_DEM_CACHE: tuple | None = None
+_LULC_CACHE: tuple | None = None
+_SCENE_CACHE: dict[tuple, dict] = {}
+_SCENE_CACHE_MAX = 64
 
-@lru_cache(maxsize=1)
+
 def _dem_data():
-    """The DEM from GeoServer (WCS; published by script/geoserver_raster.py): (grid, x0, y0, pixel size), EPSG:3395."""
+    """The DEM from GeoServer (WCS); never caches failures so startup races heal automatically."""
+    global _DEM_CACHE
+    if _DEM_CACHE is not None:
+        return _DEM_CACHE
     try:
         tif = ows_get(f"/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId={WORKSPACE}__{DEM_LAYER}"
                       "&format=image/tiff", timeout=120)
         grid, _nodata, (x0, dx, y0, _dy) = factors._read_geotiff(tif)
-        return grid, x0, y0, abs(dx)
+        data = (grid, x0, y0, abs(dx))
+        with _CACHE_LOCK:
+            _DEM_CACHE = data
+        return data
     except Exception:
         return None
 
@@ -78,9 +93,23 @@ def sample_elevation(ux: float, uy: float) -> float:
     return 80.0 if val < 0 else val
 
 
-@lru_cache(maxsize=32)
+def _read_parcels_local(village_code: str) -> gpd.GeoDataFrame | None:
+    """Direct local fallback to varanasi.gpkg when GeoServer WFS khasra_parcels is unavailable."""
+    if not GPKG_PATH.is_file():
+        return None
+    try:
+        df = gpd.read_file(GPKG_PATH, layer="varanasi", where=f"vill_code='{village_code}'")
+    except Exception:
+        return None
+    if df.empty:
+        return gpd.GeoDataFrame({"khasra": [], "area_m2": []}, geometry=[], crs=32644)
+    if df.crs is None or df.crs.to_epsg() != 32644:
+        df = df.to_crs(32644)
+    return df[["khasra", "area_m2", "geometry"]]
+
+
 def _read_parcels(village_code: str):
-    """Khasra parcels of one village from GeoServer (WFS), in UTM 44N; None when GeoServer is unreachable."""
+    """Khasra parcels of one village from GeoServer (WFS) with local varanasi.gpkg fallback, in UTM 44N."""
     if not re.fullmatch(r"\d{1,10}", str(village_code)):  # codes are digits; also keeps the filter safe
         return None
     q = urllib.parse.urlencode({
@@ -91,15 +120,24 @@ def _read_parcels(village_code: str):
     try:
         features = json.loads(ows_get(f"/{WORKSPACE}/ows?{q}", timeout=120)).get("features") or []
     except Exception:
-        return None
+        return _read_parcels_local(village_code)
     if not features:
         return gpd.GeoDataFrame({"khasra": [], "area_m2": []}, geometry=[], crs=32644)
     return gpd.GeoDataFrame.from_features(features, crs=32644)[["khasra", "area_m2", "geometry"]]
 
 
-@lru_cache(maxsize=1)
 def _lulc_grid():
-    return emission_rasters._lulc()
+    """LULC grid from GeoServer (WCS); returns None if unavailable so caller falls back cleanly."""
+    global _LULC_CACHE
+    if _LULC_CACHE is not None:
+        return _LULC_CACHE
+    try:
+        data = emission_rasters._lulc()
+        with _CACHE_LOCK:
+            _LULC_CACHE = data
+        return data
+    except Exception:
+        return None
 
 
 def _largest_part(geom):
@@ -137,7 +175,10 @@ def _ring(geom, ox: float, oy: float) -> list[tuple[float, float]]:
 def _landcover(polys: np.ndarray):
     """LULC pixels inside the parcels: (per-parcel pixel counts by class, class labels, pixel xy in UTM,
     pixel class labels, pixel area m²), or None when the LULC does not cover the village."""
-    codes, x0, y0, px, labels, nodata = _lulc_grid()
+    grid_data = _lulc_grid()
+    if grid_data is None:
+        return None
+    codes, x0, y0, px, labels, nodata = grid_data
     minx, miny, maxx, maxy = shapely.total_bounds(polys)
     lon, lat = _TO_LONLAT.transform([minx, maxx, minx, maxx], [miny, miny, maxy, maxy])
     h, w = codes.shape
@@ -177,15 +218,71 @@ def _landcover(polys: np.ndarray):
             np.array([labels.get(c, "") for c in pixel_cls[inside]]), pixel_m2)
 
 
-@lru_cache(maxsize=64)
-def build_scene(village_code: str, households: int, builtup_ha: float) -> dict | None:
-    df = _read_parcels(village_code)
-    if df is None or df.empty:
+def _boundary_cells(boundary_wkb: bytes) -> tuple[np.ndarray, np.ndarray, object] | None:
+    """Splits a WGS84 village boundary polygon into UTM 44N parcel-sized cells when khasra data is absent."""
+    geom_wgs84 = shapely.from_wkb(boundary_wkb)
+    if geom_wgs84 is None or geom_wgs84.is_empty:
         return None
-    rng = np.random.default_rng(int(village_code))
-    polys = shapely.simplify(np.array([_largest_part(g) for g in df.geometry]), SIMPLIFY_M, preserve_topology=True)
-    keep = ~shapely.is_empty(polys) & (shapely.area(polys) > 0)
-    polys, khasra = polys[keep], df["khasra"].to_numpy()[keep]
+    from shapely.ops import transform as shp_transform
+
+    boundary_utm = shp_transform(_TO_UTM.transform, geom_wgs84)
+    boundary_utm = shapely.make_valid(boundary_utm)
+    if boundary_utm.is_empty or boundary_utm.area <= 0:
+        return None
+
+    minx, miny, maxx, maxy = boundary_utm.bounds
+    step = max(45.0, min(140.0, float(np.sqrt(boundary_utm.area / 90.0))))
+    xs = np.arange(minx, maxx, step)
+    ys = np.arange(miny, maxy, step)
+    cells = []
+    for x in xs:
+        for y in ys:
+            part = shapely.intersection(shapely.box(x, y, x + step, y + step), boundary_utm)
+            if part.is_empty:
+                continue
+            geoms = list(part.geoms) if part.geom_type in ("MultiPolygon", "GeometryCollection") else [part]
+            for g in geoms:
+                if g.geom_type == "Polygon" and g.area > 1.0:
+                    cells.append(shapely.simplify(g, SIMPLIFY_M, preserve_topology=True))
+    if not cells:
+        cells = [_largest_part(shapely.simplify(boundary_utm, SIMPLIFY_M, preserve_topology=True))]
+    polys = np.array([c for c in cells if not c.is_empty and c.area > 0])
+    if not len(polys):
+        return None
+    khasra = np.array([f"zone-{i + 1}" for i in range(len(polys))])
+    return polys, khasra, _largest_part(shapely.simplify(boundary_utm, 4.0))
+
+
+def build_scene(
+    village_code: str,
+    households: int,
+    builtup_ha: float,
+    boundary_wgs84_wkb: bytes | None = None,
+) -> dict | None:
+    cache_key = (village_code, int(households), round(float(builtup_ha), 2))
+    cached = _SCENE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    df = _read_parcels(village_code)
+    outline_override = None
+    if df is not None and not df.empty:
+        polys = shapely.simplify(np.array([_largest_part(g) for g in df.geometry]), SIMPLIFY_M, preserve_topology=True)
+        keep = ~shapely.is_empty(polys) & (shapely.area(polys) > 0)
+        polys, khasra = polys[keep], df["khasra"].to_numpy()[keep]
+        scene_source = "Cadastral khasra parcels (varanasi.gpkg, EPSG:32644)"
+    elif boundary_wgs84_wkb:
+        fallback = _boundary_cells(boundary_wgs84_wkb)
+        if not fallback:
+            return None
+        polys, khasra, outline_override = fallback
+        scene_source = "Village boundary polygon (village_boundaries, EPSG:32644)"
+    else:
+        return None
+
+    if not len(polys):
+        return None
+    rng = np.random.default_rng(int(village_code) if str(village_code).isdigit() else 0)
     areas = shapely.area(polys)
     minx, miny, maxx, maxy = shapely.total_bounds(polys)
     ox, oy = (minx + maxx) / 2, (miny + maxy) / 2
@@ -270,8 +367,11 @@ def build_scene(village_code: str, households: int, builtup_ha: float) -> dict |
     else:
         trees = np.empty((0, 2))
 
-    outline = shapely.union_all(shapely.buffer(polys, 3.0)).buffer(-3.0)
-    outline = shapely.simplify(_largest_part(outline), 4.0)
+    if outline_override is not None:
+        outline = outline_override
+    else:
+        outline = shapely.union_all(shapely.buffer(polys, 3.0)).buffer(-3.0)
+        outline = shapely.simplify(_largest_part(outline), 4.0)
 
     # Sample DEM elevation grid over the village bounding box
     GRID_N = 15
@@ -309,9 +409,9 @@ def build_scene(village_code: str, households: int, builtup_ha: float) -> dict |
         })
 
     local = lambda pts: [(round(x - ox, 1), round(y - oy, 1)) for x, y in pts]  # noqa: E731
-    return {
+    scene_dict = {
         "village_code": village_code,
-        "source": "Cadastral khasra parcels (varanasi.gpkg, EPSG:32644)",
+        "source": scene_source,
         "landcover_source": landcover_source,
         "landcover_ha": landcover,
         "origin": (round(ox, 1), round(oy, 1)),
@@ -337,6 +437,12 @@ def build_scene(village_code: str, households: int, builtup_ha: float) -> dict |
         "elevation_grid": rel_grid,
         "houses_3d": houses_3d,
     }
+    if lc is not None:
+        with _CACHE_LOCK:
+            if len(_SCENE_CACHE) >= _SCENE_CACHE_MAX:
+                _SCENE_CACHE.pop(next(iter(_SCENE_CACHE)))
+            _SCENE_CACHE[cache_key] = scene_dict
+    return scene_dict
 
 
 def cadastral_geojson(scene: dict, village_code: str) -> dict:
@@ -363,13 +469,23 @@ class scene_svc:
 
     async def get_scene(db: AsyncSession, village_code: str):
         v = await village_svc.get_village(db, village_code)
-        scene = None
-        if village_code.isdigit():
-            scene = await run_in_threadpool(
-                build_scene, village_code, int(v["total_households"] or 0), float(v["builtup_area_ha"] or 0),
-            )
+        wkb_raw = await db.scalar(
+            select(func.ST_AsBinary(VillageBoundary.geom)).where(VillageBoundary.village_code == village_code)
+        )
+        if wkb_raw is None:
+            try:
+                wkb_raw = await db.scalar(
+                    text("SELECT ST_AsBinary(geom) FROM india_villages WHERE village_code = :c AND geom IS NOT NULL LIMIT 1"),
+                    {"c": village_code},
+                )
+            except Exception:
+                wkb_raw = None
+        boundary_wkb = bytes(wkb_raw) if wkb_raw is not None else None
+        scene = await run_in_threadpool(
+            build_scene, village_code, int(v["total_households"] or 0), float(v["builtup_area_ha"] or 0), boundary_wkb,
+        )
         if not scene:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No cadastral parcels for village {village_code}")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No parcels or boundary for village {village_code}")
         return scene
 
     async def get_cadastral(db: AsyncSession, village_code: str) -> dict:
