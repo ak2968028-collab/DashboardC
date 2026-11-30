@@ -15,11 +15,12 @@ class CrudBase:
     async def count(self) -> int:
         return await self.db.scalar(select(func.count()).select_from(self.Model))
 
-    async def upsert_many(self, rows: list[dict], conflict_col: str):
-        """INSERT ... ON CONFLICT (conflict_col) DO UPDATE for a batch of rows."""
+    async def upsert_many(self, rows: list[dict], conflict_cols: str | list[str]):
+        """INSERT ... ON CONFLICT (conflict_cols) DO UPDATE for a batch of rows."""
         if not rows:
             return
+        cols = [conflict_cols] if isinstance(conflict_cols, str) else list(conflict_cols)
         stmt = insert(self.Model)
-        updates = {c: stmt.excluded[c] for c in rows[0] if c not in (conflict_col, "id")}
-        stmt = stmt.on_conflict_do_update(index_elements=[conflict_col], set_={**updates, "modified_at": func.now()})
+        updates = {c: stmt.excluded[c] for c in rows[0] if c not in (*cols, "id")}
+        stmt = stmt.on_conflict_do_update(index_elements=cols, set_={**updates, "modified_at": func.now()})
         await self.db.execute(stmt, rows)

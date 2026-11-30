@@ -10,6 +10,7 @@ FACTOR_TABLE = [
     ('petrol', 'Motorbike Petrol / Gasoline', 'Litre', 'kg CO2e / Litre', 'IPCC 2006 Vol 2'),
     ('waste', 'Rural Solid Waste Disposal', 'kg', 'kg CO2e / kg', 'IPCC 2006 FOD simplified'),
     ('cow', 'Dairy Cattle / Cows', 'head/year', 'kg CO2e / head / yr', 'IPCC 2006 Vol 4 Indian Cattle'),
+    ('buffalo', 'Buffalo (Indian Riverine/Swamp)', 'head/year', 'kg CO2e / head / yr', 'IPCC 2006 Vol 4 (55+2 kg CH4, GWP 28)'),
     ('goat', 'Goats (Caprine)', 'head/year', 'kg CO2e / head / yr', 'IPCC 2006 Vol 4'),
     ('sheep', 'Sheep (Ovine)', 'head/year', 'kg CO2e / head / yr', 'IPCC 2006 Vol 4'),
 ]

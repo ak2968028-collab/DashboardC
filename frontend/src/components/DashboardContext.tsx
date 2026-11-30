@@ -2,8 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  fetchCensusVillage, useCensusVillages, useDistrictCensusVillages, useDistricts, useStates, useSubdistricts, useVillage,
-  useVillages,
+  DEFAULT_YEAR, fetchCensusVillage, useCensusVillages, useDistrictCensusVillages, useDistricts, useStates,
+  useSubdistricts, useVillage, useVillages, useYears,
 } from "@/lib/api";
 import type { District, State, Subdistrict, Village, VillageDetails } from "@/lib/types";
 
@@ -55,6 +55,11 @@ interface DashboardState {
   /** Survey details of the selected village (undefined while loading or when it has no survey data). */
   activeVillage: VillageDetails | undefined;
 
+  /** Surveyed / modelled inventory year (2024, 2025 complete default, 2026 projection). */
+  year: number;
+  setYear: (y: number) => void;
+  availableYears: number[];
+
   /** Census codes are hidden on the dashboard until the viewer chooses to show them. */
   showCodes: boolean;
   setShowCodes: (show: boolean) => void;
@@ -68,7 +73,13 @@ const same = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
-  const { data: rawVillages = [], isLoading, error } = useVillages();
+  const { data: apiYears } = useYears();
+  const availableYears = useMemo(
+    () => (apiYears && apiYears.length ? apiYears : [2024, 2025, 2026]),
+    [apiYears]
+  );
+  const [year, setYearState] = useState<number>(DEFAULT_YEAR);
+  const { data: rawVillages = [], isLoading, error } = useVillages(year);
   const allVillages = useMemo(
     () => [...rawVillages].sort((a, b) => a.village_name.localeCompare(b.village_name)),
     [rawVillages]
@@ -81,6 +92,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [showCodes, setShowCodes] = useState(false);
   const [restored, setRestored] = useState(false);
 
+  const setYear = useCallback((y: number) => {
+    setYearState(y);
+  }, []);
+
   // Restore the last selection and viewing preferences for this browser.
   useEffect(() => {
     try {
@@ -92,6 +107,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       }
       if (saved?.village) setSelectedCode(saved.village);
       if (typeof saved?.showCodes === "boolean") setShowCodes(saved.showCodes);
+      if (typeof saved?.year === "number" && [2024, 2025, 2026].includes(saved.year)) setYearState(saved.year);
     } catch {}
     setRestored(true);
   }, []);
@@ -100,10 +116,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (!restored) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        state: stateCode, district: districtCode, subdistrict: subdistrictCode, village: selectedCode, showCodes,
+        state: stateCode, district: districtCode, subdistrict: subdistrictCode, village: selectedCode, showCodes, year,
       }));
     } catch {}
-  }, [restored, stateCode, districtCode, subdistrictCode, selectedCode, showCodes]);
+  }, [restored, stateCode, districtCode, subdistrictCode, selectedCode, showCodes, year]);
 
   const { data: states = [] } = useStates();
   const { data: districts = [] } = useDistricts(stateCode);
@@ -156,7 +172,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [placeOptions, allVillages, effectiveCode]);
 
   const surveyed = allVillages.some((v) => v.village_code === effectiveCode);
-  const { data: activeVillage } = useVillage(surveyed ? effectiveCode : null);
+  const { data: activeVillage } = useVillage(surveyed ? effectiveCode : null, year);
 
   const setStateCode = (code: number | null) => { setState(code); setDistrict(null); setSubdistrict(null); };
   const setDistrictCode = (code: number | null) => { setDistrict(code); setSubdistrict(null); };
@@ -191,9 +207,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         selectVillage,
         selectedPlace,
         activeVillage,
+        year,
+        setYear,
+        availableYears,
         showCodes,
         setShowCodes,
-        loading: isLoading,
+        loading: !allVillages.length && isLoading,
         error,
       }}
     >

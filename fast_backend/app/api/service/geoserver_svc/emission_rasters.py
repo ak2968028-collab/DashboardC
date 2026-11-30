@@ -76,7 +76,7 @@ def _inventory() -> list[dict]:
     try:
         with engine.connect() as con:
             rows = con.execute(text(f"SELECT v.village_code, {cols} FROM villages v "
-                                    "JOIN village_emissions e ON e.village_id = v.id"))
+                                    "JOIN village_emissions e ON e.village_id = v.id AND e.year = 2025"))
             return [dict(r._mapping) for r in rows]
     finally:
         engine.dispose()

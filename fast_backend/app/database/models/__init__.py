@@ -1,10 +1,12 @@
 from app.database.models.base import Base
 from app.database.models.village import (
+    DEFAULT_YEAR,
     Village,
     Demographics,
     LandUse,
     WaterResources,
     EnergyConsumption,
+    LpgMonthlySeries,
     WasteManagement,
     TransportActivity,
     LivestockPopulation,
@@ -30,4 +32,4 @@ from app.database.models.user import (
     DataSubmission,
 )
 from app.database.models.blog import BlogPost
-from app.database.models.reference import ResearchPaper, ResearchPaperFile
+from app.database.models.reference import ResearchPaper, ResearchPaperFile, DatasetMethodology

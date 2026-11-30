@@ -12,7 +12,7 @@ import { postDate } from "@/components/blog/BlogCard";
 import { ALL_BLOCKS, useDashboard } from "@/components/DashboardContext";
 import type { MapClass } from "@/components/HomeMap";
 import MiniVideo, { type VideoItem } from "@/components/MiniVideo";
-import { CarbonLoader } from "@/components/ui";
+import { CarbonLoader, InfoTag } from "@/components/ui";
 import { useBlogPosts, useBlocks, useSummary } from "@/lib/api";
 import { fmt, num } from "@/lib/format";
 import type { NumericKey, Village } from "@/lib/types";
@@ -45,14 +45,16 @@ const VIDEOS: VideoItem[] = [
   },
 ];
 
-// Emission sources (village inventory columns) with the Carbon Lab colours.
-const SOURCES: { key: string; col: NumericKey; label: string; color: string }[] = [
-  { key: "firewood", col: "firewood_co2e_t_yr", label: "Firewood", color: "#8d6e63" },
-  { key: "livestock", col: "livestock_co2e_t_yr", label: "Livestock", color: "#ef6c00" },
-  { key: "electricity", col: "electricity_co2e_t_yr", label: "Grid electricity", color: "#f9a825" },
-  { key: "waste", col: "waste_co2e_t_yr", label: "Solid waste", color: "#8e24aa" },
-  { key: "lpg", col: "lpg_co2e_t_yr", label: "LPG", color: "#5c8fd6" },
-  { key: "transport", col: "transport_co2e_t_yr", label: "Transport", color: "#e53935" },
+// Emission sources (village inventory columns) with Carbon Lab colours & PDF methodology slug.
+const SOURCES: { key: string; col: NumericKey; label: string; color: string; slug: string }[] = [
+  { key: "firewood", col: "firewood_co2e_t_yr", label: "Firewood", color: "#8d6e63", slug: "firewood" },
+  { key: "buffalo", col: "buffalo_co2e_t_yr", label: "Buffalo", color: "#d84315", slug: "cattle_buffalo" },
+  { key: "cattle", col: "cattle_co2e_t_yr", label: "Cattle", color: "#ef6c00", slug: "cattle_buffalo" },
+  { key: "electricity", col: "electricity_co2e_t_yr", label: "Grid electricity", color: "#f9a825", slug: "electricity" },
+  { key: "waste", col: "waste_co2e_t_yr", label: "Solid waste", color: "#8e24aa", slug: "solid_waste" },
+  { key: "lpg", col: "lpg_co2e_t_yr", label: "LPG", color: "#5c8fd6", slug: "lpg" },
+  { key: "transport", col: "transport_co2e_t_yr", label: "Transport", color: "#e53935", slug: "transport" },
+  { key: "goat", col: "goat_sheep_co2e_t_yr", label: "Goats & Sheep", color: "#c0ca33", slug: "goats" },
 ];
 const LEVELS: MapClass[] = [
   { key: "high", label: "High (top third)", color: "#c62828" },
@@ -112,12 +114,19 @@ interface Focus { id: string; label: string; test: (v: Village) => boolean }
 const PC_EDGES = [0, 150, 200, 250, 300, 350, 400, Infinity];
 
 /** Section heading: small label, title and one-line description, with optional actions on the right. */
-function SectionHead({ eyebrow, title, sub, action }: { eyebrow: string; title: string; sub?: string; action?: ReactNode }) {
+function SectionHead({
+  eyebrow, title, sub, action, infoSlug,
+}: {
+  eyebrow: string; title: string; sub?: string; action?: ReactNode; infoSlug?: string;
+}) {
   return (
     <div className="home-head">
       <div>
         <span className="home-eyebrow">{eyebrow}</span>
-        <h2 className="home-h2">{title}</h2>
+        <h2 className="home-h2 info-label-row">
+          <span>{title}</span>
+          {infoSlug && <InfoTag slug={infoSlug} />}
+        </h2>
         {sub && <p className="home-sub">{sub}</p>}
       </div>
       {action && <div className="home-head-actions">{action}</div>}
@@ -127,7 +136,7 @@ function SectionHead({ eyebrow, title, sub, action }: { eyebrow: string; title: 
 
 /** Ranked table with an inline share bar; rows are selectable when `onPick` is given. */
 function RankTable({ rows, colLabel, unit, total, active, onPick }: {
-  rows: { key: string; label: string; value: number; color?: string }[];
+  rows: { key: string; label: string; value: number; color?: string; infoSlug?: string }[];
   colLabel: string; unit: string; total: number; active?: string | null; onPick: (key: string) => void;
 }) {
   const max = Math.max(...rows.map((r) => r.value), 1);
@@ -141,7 +150,13 @@ function RankTable({ rows, colLabel, unit, total, active, onPick }: {
           <tr key={r.key} className={active === r.key ? "active" : ""} tabIndex={0} aria-selected={active === r.key}
             onClick={() => onPick(r.key)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(r.key); } }}>
             <td className="rank">{i + 1}</td>
-            <td className="name">{r.color && <i style={{ background: r.color }} />}{r.label}</td>
+            <td className="name">
+              <span className="th-inner">
+                {r.color && <i style={{ background: r.color }} />}
+                <span>{r.label}</span>
+                {r.infoSlug && <InfoTag slug={r.infoSlug} compact />}
+              </span>
+            </td>
             <td className="bar"><span><b style={{ width: `${(r.value / max) * 100}%`, background: r.color ?? "#0b4a6f" }} /></span></td>
             <td className="num">{fmt(r.value)}</td>
             <td className="num pct">{fmt((r.value / total) * 100, 0)}%</td>
@@ -156,8 +171,8 @@ function RankTable({ rows, colLabel, unit, total, active, onPick }: {
 export default function OverviewPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const { allVillages, setSelectedCode } = useDashboard();
-  const { data: s } = useSummary();
+  const { allVillages, setSelectedCode, year } = useDashboard();
+  const { data: s } = useSummary(year);
   const { data: blocks = [] } = useBlocks();
   const { data: posts = [] } = useBlogPosts(4);
   const [block, setBlock] = useState(ALL_BLOCKS);
@@ -242,6 +257,7 @@ export default function OverviewPage() {
             survey data, cadastral maps and IPCC methods across every block of the district.
           </p>
           <dl className="home-stats">
+            <div><dd>{year}</dd><dt>Inventory year</dt></div>
             <div><dd>{fmt(s.total_villages)}</dd><dt>Villages</dt></div>
             <div><dd>{fmt(s.total_co2e_t_yr / 1000, 0)}k</dd><dt>t CO₂e / year</dt></div>
             <div><dd>{fmt(s.block_emissions.length)}</dd><dt>Blocks</dt></div>
@@ -267,38 +283,58 @@ export default function OverviewPage() {
       </section>
 
       {/* ── Map ── */}
-      <section className="home-section tint">
-        <SectionHead eyebrow="Explore" title="Village Emissions Across Varanasi" sub="Click a village to see its details on the right." />
-        <div className="home-card">
+      <section className="home-section tint" id="explore">
+        <SectionHead
+          eyebrow={`01 · Spatial Carbon Explorer (${year})`}
+          title="Village Emissions Across Varanasi"
+          sub="Filter by block, switch indicator layers, or click any village polygon to inspect its 8-source footprint."
+          infoSlug="carbon_inventory"
+          action={
+            <div className="home-head-links">
+              <Link href="/map" className="home-view-all">GIS Workbench <ArrowRight size={15} /></Link>
+              <Link href="/carbon" className="home-view-all secondary">Carbon DataTable <ArrowRight size={15} /></Link>
+            </div>
+          }
+        />
+        <div className="home-card home-explorer-card">
           <div className="home-filters">
-            <b>Filter:</b>
-            <label className="home-select">
-              <span className="sr-only">Block</span>
-              <select value={block} onChange={(e) => setBlock(e.target.value)}>
-                <option value={ALL_BLOCKS}>All blocks</option>
-                {blocks.map((b) => <option key={b} value={b}>{b}</option>)}
-              </select>
-            </label>
-            <label className="home-select">
-              <span className="sr-only">Colour villages by</span>
-              <select value={colorBy} onChange={(e) => changeColorBy(e.target.value as ColorBy)}>
-                {COLOR_BY.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-              </select>
-            </label>
-            {focus && (
-              <button type="button" className="home-focus-chip" onClick={() => setFocus(null)} title="Clear highlight">
-                <span className="home-focus-dot" />{focus.label}<b>{fmt(focusCodes?.size ?? 0)}</b><X size={13} />
-              </button>
-            )}
-            <span className="home-filter-count">{fmt(pool.length)} villages</span>
+            <div className="home-filter-group">
+              <span className="home-filter-label">Filter View</span>
+              <label className="home-select">
+                <span className="sr-only">Block</span>
+                <select value={block} onChange={(e) => setBlock(e.target.value)}>
+                  <option value={ALL_BLOCKS}>All blocks ({blocks.length})</option>
+                  {blocks.map((b) => <option key={b} value={b}>{b}</option>)}
+                </select>
+              </label>
+              <label className="home-select">
+                <span className="sr-only">Colour villages by</span>
+                <select value={colorBy} onChange={(e) => changeColorBy(e.target.value as ColorBy)}>
+                  {COLOR_BY.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                </select>
+              </label>
+              {focus && (
+                <button type="button" className="home-focus-chip" onClick={() => setFocus(null)} title="Clear highlight">
+                  <span className="home-focus-dot" />{focus.label}<b>{fmt(focusCodes?.size ?? 0)}</b><X size={13} />
+                </button>
+              )}
+            </div>
+            <div className="home-filter-meta">
+              <span className="home-pill-stat"><b>{fmt(pool.length)}</b> villages</span>
+              <span className="home-pill-stat is-year">Inventory {year}</span>
+              <InfoTag slug="carbon_inventory" compact />
+            </div>
           </div>
+
           <div className="home-map-split">
             <HomeMap classes={classes} legend={legend} onSelect={setPicked} picked={picked} focus={focusCodes}
               styleKey={`${block}|${colorBy}|${pool.length}|${focus?.id ?? ""}`} />
             <VillageInfo village={pickedVillage} level={pickedVillage ? levelOf(num(pickedVillage.per_capita_co2e_kg_yr), cuts.per_capita) : null}
               onOpen={(page) => pickedVillage && openVillage(pickedVillage.village_code, page)} onClose={() => setPicked(null)}
-              empty={<AreaOverview title={block === ALL_BLOCKS ? "Varanasi district" : `${block} block`} villages={pool.length} {...overview} onPick={setPicked} />} />
+              year={year}
+              empty={<AreaOverview title={block === ALL_BLOCKS ? "Varanasi district" : `${block} block`} year={year} villages={pool.length} {...overview} onPick={setPicked} />} />
           </div>
+
           <div className="home-legend">
             <span className="home-legend-title">{COLOR_BY.find((c) => c.key === colorBy)!.label}</span>
             {legend.map((l) => {
@@ -313,9 +349,8 @@ export default function OverviewPage() {
             <span className="home-legend-info" tabIndex={0}>
               <Info size={14} /> Method
               <span role="tooltip">
-                Emissions follow IPCC 2006 Tier-1 factors applied to surveyed activity data.
-                {colorBy !== "dominant" && " Levels split all district villages into thirds."} Village boundaries are the Census 2011
-                (Survey of India) village polygons.
+                Emissions follow IPCC 2006 Tier-1 factors applied to multi-year activity data.
+                {colorBy !== "dominant" && " Levels split all district villages into thirds."} Village boundaries are Census 2011 polygons.
               </span>
             </span>
           </div>
@@ -323,32 +358,43 @@ export default function OverviewPage() {
       </section>
 
       {/* ── Insights: KPI strip + ranked breakdown ── */}
-      <section className="home-section">
-        <SectionHead eyebrow="Analysis" title="District Emission Insights" sub="Headline figures and a ranked breakdown. Select a row to update the map." />
+      <section className="home-section" id="insights">
+        <SectionHead
+          eyebrow={`02 · District Analytics (${year})`}
+          title="District Emission Insights"
+          sub="Key inventory metrics and ranked breakdowns. Click any (i) badge for PDF methodology or select a row to highlight villages on the map."
+          infoSlug="carbon_inventory"
+          action={
+            <div className="home-head-links">
+              <Link href="/ranking" className="home-view-all">Full Ranking <ArrowRight size={15} /></Link>
+              <Link href="/sectors" className="home-view-all secondary">Sector Activity <ArrowRight size={15} /></Link>
+            </div>
+          }
+        />
         <div className="home-card home-insight-card">
           <div className="home-kpis">
-            <div className="home-kpi">
-              <span>Total emissions</span>
+            <div className="home-kpi kpi-green">
+              <span className="info-label-row">Total emissions <InfoTag slug="carbon_inventory" compact /></span>
               <b>{fmt(s.total_co2e_t_yr)}<small> t CO₂e / yr</small></b>
               <em>{fmt(s.total_villages)} villages · {fmt(s.block_emissions.length)} blocks</em>
             </div>
-            <button type="button" className="home-kpi" onClick={() => { setInsight("sources"); const k = SOURCES.find((o) => sectors[0]?.sector.toLowerCase().includes(o.key))?.key; if (k) focusSource(k); }}>
-              <span>Largest source</span>
+            <button type="button" className="home-kpi kpi-orange" onClick={() => { setInsight("sources"); const k = SOURCES.find((o) => sectors[0]?.sector.toLowerCase().includes(o.key))?.key; if (k) focusSource(k); }}>
+              <span className="info-label-row">Largest source <InfoTag slug="firewood" compact /></span>
               <b>{sectors[0]?.sector}</b>
               <em>{fmt((sectors[0]?.co2e_t_yr / s.total_co2e_t_yr) * 100, 0)}% of district total</em>
               <ArrowUpRight size={15} />
             </button>
-            <button type="button" className={`home-kpi${block === blockRows[0]?.block_name ? " active" : ""}`}
+            <button type="button" className={`home-kpi kpi-blue${block === blockRows[0]?.block_name ? " active" : ""}`}
               onClick={() => { setInsight("blocks"); setBlock(blockRows[0]?.block_name); showMap(); }}>
-              <span>Highest-emitting block</span>
+              <span className="info-label-row">Highest-emitting block <InfoTag slug="carbon_inventory" compact /></span>
               <b>{blockRows[0]?.block_name}</b>
               <em>{fmt(blockRows[0]?.total_co2e_t_yr)} t CO₂e / yr</em>
               <ArrowUpRight size={15} />
             </button>
-            <button type="button" className="home-kpi" onClick={() => setInsight("percapita")}>
-              <span>Average per person</span>
+            <button type="button" className="home-kpi kpi-purple" onClick={() => setInsight("percapita")}>
+              <span className="info-label-row">Average per person <InfoTag slug="demography" compact /></span>
               <b>{fmt(s.mean_per_capita_co2e_kg_yr, 0)}<small> kg CO₂e / yr</small></b>
-              <em>Mean across villages</em>
+              <em>Mean across surveyed villages</em>
               <ArrowUpRight size={15} />
             </button>
           </div>
@@ -368,7 +414,7 @@ export default function OverviewPage() {
                 <RankTable colLabel={t.col} unit={t.unit} total={s.total_co2e_t_yr}
                   rows={sectors.map((x) => {
                     const src = SOURCES.find((o) => x.sector.toLowerCase().includes(o.key));
-                    return { key: src?.key ?? x.sector, label: x.sector, value: x.co2e_t_yr, color: src?.color };
+                    return { key: src?.key ?? x.sector, label: x.sector, value: x.co2e_t_yr, color: src?.color, infoSlug: src?.slug ?? "carbon_inventory" };
                   })}
                   active={focus?.id.startsWith("src:") ? focus.id.slice(4) : null} onPick={focusSource} />
               );
@@ -392,10 +438,31 @@ export default function OverviewPage() {
       </section>
 
       {/* ── Learn: video + resource library ── */}
-      <section className="home-section tint">
-        <SectionHead eyebrow="Learn" title="Resources & Updates" sub="Background video, the guidance behind the numbers, and project news." />
+      <section className="home-section tint" id="learn">
+        <SectionHead
+          eyebrow="03 · Scientific Documentation &amp; Updates"
+          title="Methodology, References &amp; Field Updates"
+          sub="Explore atmospheric visualisations, IPCC/CEA methodology documentation, and the latest Varanasi dashboard updates."
+          infoSlug="carbon_inventory"
+          action={
+            <div className="home-head-links">
+              <Link href="/settings" className="home-view-all">13 Dataset PDFs <ArrowRight size={15} /></Link>
+              <Link href="/references" className="home-view-all secondary">Research Papers <ArrowRight size={15} /></Link>
+            </div>
+          }
+        />
         <div className="home-hub">
-          <div className="home-watch"><MiniVideo videos={VIDEOS} /></div>
+          <div className="home-watch-col">
+            <div className="home-watch"><MiniVideo videos={VIDEOS} /></div>
+            <div className="home-doc-callout">
+              <div>
+                <span className="home-eyebrow">Data Transparency</span>
+                <h4>Every variable backed by PDF methodology</h4>
+                <p>Population projections (TGPP), HCES firewood, REDI electricity, PPAC LPG (2026 10-mo partial), UP65 VAHAN, and DAHD livestock include formula &amp; limitation notes.</p>
+              </div>
+              <Link href="/settings" className="btn primary">Browse Factors &amp; PDFs</Link>
+            </div>
+          </div>
           <div className="home-card home-library">
             <div className="home-library-col">
               <ResourceGroup group={RESOURCE_GROUPS[0]} />
@@ -449,20 +516,25 @@ function ResourceGroup({ group: g }: { group: (typeof RESOURCE_GROUPS)[number] }
 }
 
 /** Default state of the map side panel: totals and top emitters for the villages in view. */
-function AreaOverview({ title, villages, total, people, perCapita, top, onPick }: {
-  title: string; villages: number; total: number; people: number; perCapita: number; top: Village[]; onPick: (code: string) => void;
+function AreaOverview({ title, year, villages, total, people, perCapita, top, onPick }: {
+  title: string; year: number; villages: number; total: number; people: number; perCapita: number; top: Village[]; onPick: (code: string) => void;
 }) {
   return (
     <>
-      <small>Overview</small>
-      <h3>{title}</h3>
+      <div className="home-info-head-row">
+        <div>
+          <small>District / Block Summary · {year}</small>
+          <h3>{title}</h3>
+        </div>
+        <InfoTag slug="carbon_inventory" compact />
+      </div>
       <dl className="home-info-kpis">
-        <div><dt>Villages</dt><dd>{fmt(villages)}</dd></div>
-        <div><dt>t CO₂e / yr</dt><dd>{fmt(total)}</dd></div>
-        <div><dt>Residents</dt><dd>{fmt(people)}</dd></div>
-        <div><dt>kg per person</dt><dd>{fmt(perCapita, 0)}</dd></div>
+        <div><dt className="info-label-row">Villages <InfoTag slug="total_area" compact /></dt><dd>{fmt(villages)}</dd></div>
+        <div><dt className="info-label-row">t CO₂e / yr <InfoTag slug="carbon_inventory" compact /></dt><dd>{fmt(total)}</dd></div>
+        <div><dt className="info-label-row">Residents <InfoTag slug="demography" compact /></dt><dd>{fmt(people)}</dd></div>
+        <div><dt className="info-label-row">kg / person <InfoTag slug="carbon_inventory" compact /></dt><dd>{fmt(perCapita, 0)}</dd></div>
       </dl>
-      <b className="home-info-h">Highest-emitting villages</b>
+      <b className="home-info-h">Highest-emitting villages ({year})</b>
       <ol className="home-info-top">
         {top.map((v) => (
           <li key={v.village_code}>
@@ -472,14 +544,14 @@ function AreaOverview({ title, villages, total, people, perCapita, top, onPick }
           </li>
         ))}
       </ol>
-      <p className="home-info-hint"><MapIcon size={14} /> Click any village on the map for its full profile.</p>
+      <p className="home-info-hint"><MapIcon size={14} /> Click any village polygon on the map to inspect its source breakdown.</p>
     </>
   );
 }
 
 /** Right-hand panel of the home map: details of the clicked village. */
-function VillageInfo({ village: v, level, onOpen, onClose, empty }: {
-  village?: Village; level: string | null; onOpen: (page: string) => void; onClose: () => void; empty: ReactNode;
+function VillageInfo({ village: v, level, year, onOpen, onClose, empty }: {
+  village?: Village; level: string | null; year: number; onOpen: (page: string) => void; onClose: () => void; empty: ReactNode;
 }) {
   if (!v) return <aside className="home-info">{empty}</aside>;
   const total = num(v.total_co2e_t_yr);
@@ -487,26 +559,26 @@ function VillageInfo({ village: v, level, onOpen, onClose, empty }: {
   return (
     <aside className="home-info">
       <button type="button" className="home-info-close" onClick={onClose} aria-label="Close village details"><X size={15} /></button>
-      <small>{v.block_name} block</small>
+      <small>{v.block_name} block · {v.year ?? year}</small>
       <h3>{v.village_name}</h3>
       <dl className="home-info-kpis">
-        <div><dt>t CO₂e / yr</dt><dd>{fmt(total, 0)}</dd></div>
-        <div><dt>kg per person</dt><dd>{fmt(v.per_capita_co2e_kg_yr, 0)}{level && <span className={`home-level ${level}`}>{level}</span>}</dd></div>
-        <div><dt>Residents</dt><dd>{fmt(v.total_residents)}</dd></div>
-        <div><dt>Area</dt><dd>{fmt(v.total_area_ha, 0)} ha</dd></div>
+        <div><dt className="info-label-row">t CO₂e / yr <InfoTag slug="carbon_inventory" compact /></dt><dd>{fmt(total, 0)}</dd></div>
+        <div><dt className="info-label-row">kg / person <InfoTag slug="carbon_inventory" compact /></dt><dd>{fmt(v.per_capita_co2e_kg_yr, 0)}{level && <span className={`home-level ${level}`}>{level}</span>}</dd></div>
+        <div><dt className="info-label-row">Residents <InfoTag slug="demography" compact /></dt><dd>{fmt(v.total_residents)}</dd></div>
+        <div><dt className="info-label-row">Area <InfoTag slug="total_area" compact /></dt><dd>{fmt(v.total_area_ha, 0)} ha</dd></div>
       </dl>
-      <b className="home-info-h">Emissions by source</b>
+      <b className="home-info-h">Emissions by source (8 categories)</b>
       <ul className="home-info-src">
         {rows.map((r) => (
           <li key={r.key}>
-            <span>{r.label}</span>
+            <span className="th-inner">{r.label} <InfoTag slug={r.slug} compact /></span>
             <span className="home-info-bar"><i style={{ width: `${total ? (r.t / total) * 100 : 0}%`, background: r.color }} /></span>
             <span>{fmt(r.t, 0)} t</span>
           </li>
         ))}
       </ul>
       <div className="home-info-actions">
-        <button type="button" className="btn primary" onClick={() => onOpen("/carbon")}>Emission profile</button>
+        <button type="button" className="btn primary" onClick={() => onOpen("/carbon")}>Carbon Profile</button>
         <button type="button" className="btn" onClick={() => onOpen("/visualize")}>Carbon Lab 3D</button>
       </div>
     </aside>

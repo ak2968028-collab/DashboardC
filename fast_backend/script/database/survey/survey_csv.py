@@ -4,54 +4,58 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_connection import engine  # noqa: E402
-from app.api.service.import_svc.excel_import import parse_village_row  # noqa: E402
+from db_connection import engine, table_has_rows  # noqa: E402
+
+BOOL_MAP = {"true": True, "false": False, "1": True, "0": False, "yes": True, "no": False}
 
 
-def _read_csv(path):
+def _read_csv(path: str) -> pd.DataFrame:
     df = pd.read_csv(path, dtype=str, skipinitialspace=True, keep_default_na=False)
     df.columns = df.columns.str.strip()
     df = df.apply(lambda col: col.str.strip())
     return df.replace("", None)
 
 
-def read_survey(village_file, survey_file=None):
-    """Validated rows from separate village/location and survey CSVs, joined by village_code."""
-    # Single-file support keeps older callers working while all database loaders use the split files.
-    if survey_file is None:
-        df = _read_csv(village_file)
-    else:
-        village_df, survey_df = _read_csv(village_file), _read_csv(survey_file)
-        for label, frame in (("village", village_df), ("survey", survey_df)):
-            if "village_code" not in frame.columns:
-                raise ValueError(f"{label} CSV must contain village_code")
-            if frame["village_code"].isna().any() or frame["village_code"].duplicated().any():
-                raise ValueError(f"{label} CSV contains missing or duplicate village_code values")
-        village_codes, survey_codes = set(village_df.village_code), set(survey_df.village_code)
-        if village_codes != survey_codes:
-            missing_survey = sorted(village_codes - survey_codes)[:5]
-            missing_village = sorted(survey_codes - village_codes)[:5]
-            raise ValueError(
-                "Village and survey CSV village_code values do not match; "
-                f"missing survey rows={missing_survey}, missing village rows={missing_village}"
-            )
-        overlap = (set(village_df.columns) & set(survey_df.columns)) - {"village_code"}
-        if overlap:
-            raise ValueError(f"CSV files have overlapping non-key columns: {sorted(overlap)}")
-        df = village_df.merge(survey_df, on="village_code", how="inner", validate="one_to_one", sort=False)
-
-    parsed = []
-    for _, row in df.iterrows():
-        village, records, _ = parse_village_row(row)
-        parsed.append((village, {model.__tablename__: record for model, record in records.items()}))
-    return parsed
+def read_villages_csv(village_file: str) -> pd.DataFrame:
+    df = _read_csv(village_file)
+    for col in ("latitude", "longitude"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df
 
 
-def survey_table(village_file, survey_file, table_name):
-    """One village parameter table from the survey CSV, linked to villages.id by census code."""
-    rows = [
-        {"village_code": village["village_code"], **records[table_name]}
-        for village, records in read_survey(village_file, survey_file)
-    ]
-    village_ids = pd.read_sql("SELECT id AS village_id, village_code FROM villages", engine)
-    return pd.DataFrame(rows).merge(village_ids, on="village_code").drop(columns="village_code")
+def load_normalized_table(
+    csv_file: str,
+    table_name: str,
+    int_cols: tuple[str, ...] = (),
+    float_cols: tuple[str, ...] = (),
+    bool_cols: tuple[str, ...] = (),
+):
+    """Reads a normalized CSV, maps village_code -> villages.id, and inserts into PostgreSQL if empty."""
+    try:
+        if table_has_rows(table_name):
+            print(f"{table_name} already has data, skipping.")
+            return
+
+        df = _read_csv(csv_file)
+        if "village_code" not in df.columns:
+            raise ValueError(f"{csv_file} must contain village_code")
+
+        village_ids = pd.read_sql("SELECT id AS village_id, village_code FROM villages", engine)
+        df = df.merge(village_ids, on="village_code", how="inner", validate="many_to_one").drop(columns=["village_code"])
+
+        for col in int_cols:
+            if col in df.columns:
+                df[col] = pd.to_numeric(df[col], errors="coerce").astype("Int64")
+        for col in float_cols:
+            if col in df.columns:
+                df[col] = pd.to_numeric(df[col], errors="coerce")
+        for col in bool_cols:
+            if col in df.columns:
+                df[col] = df[col].map(lambda v: BOOL_MAP.get(str(v).lower()) if v is not None else None)
+
+        df.to_sql(table_name, engine, if_exists="append", index=False, chunksize=1000, method="multi")
+        print(f"{len(df)} rows from {os.path.basename(csv_file)} inserted into {table_name}.")
+    except Exception as e:
+        print(f"An error occurred loading {table_name}:", e)
+        sys.exit(1)

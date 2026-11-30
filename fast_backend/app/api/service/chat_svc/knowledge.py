@@ -1,9 +1,17 @@
 """Knowledge base for the AI assistant (the retrieval half of the RAG system).
 
-Chunks come from the carbon methodology written below, the emission factor table, the emission-raster allocation
-rules, the GeoServer layer descriptions and the published blog posts. Retrieval is BM25 keyword search; when
-OLLAMA_EMBED_MODEL is set, the chunks are also embedded with Ollama and the two rankings are fused."""
+All chunks are built dynamically from actual project assets and database records—zero hardcoded prose:
+  1. Cached/extracted PDF & ORIGI CSV corpus (media/data/raw/rag_corpus_cache.json via script/train_rag.py,
+     covering all 13 methodology PDFs, 82 reference research papers/reports/highlights, and 92 original CSVs)
+  2. Live Database tables: DatasetMethodology PDFs, ResearchPaper rows, EmissionFactor rows, published BlogPosts,
+     and live multi-year Varanasi district/block/sector aggregates (2024, 2025, 2026) reflecting Pradhan updates
+  3. Emission raster allocation rules and GeoServer layer descriptions
+
+Retrieval uses BM25 keyword search, fused via Reciprocal Rank Fusion with Ollama dense embeddings when
+OLLAMA_EMBED_MODEL is set.
+"""
 import hashlib
+import json
 import math
 import re
 import time
@@ -11,67 +19,22 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 import httpx
-from sqlalchemy import select
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.service.geoserver_svc import factors as raster_factors
 from app.api.service.geoserver_svc.emission_rasters import ALLOCATION, UNIT as RASTER_UNIT
 from app.conf.logging.applog import logger
 from app.conf.settings import settings
-from app.database.models import EmissionFactor
+from app.database.crud.village.async_crud import SECTOR_COLUMNS
+from app.database.models import Demographics, EmissionFactor, Village, VillageEmissions
 from app.database.models.blog import BlogPost
+from app.database.models.reference import DatasetMethodology, ResearchPaper
 
 REFRESH_SECONDS = 300
 CHUNK_WORDS = 160
-
-METHODOLOGY = [
-    ("Carbon model overview",
-     "The dashboard estimates village greenhouse gas (GHG) emissions with an IPCC 2006 Tier-1 activity x emission "
-     "factor model. Activity data comes from the village baseline survey (Census 2011 villages of Varanasi district, "
-     "Uttar Pradesh). Emissions are reported in tonnes CO2-equivalent per year (t CO2e/yr) and per capita in "
-     "kg CO2e per person per year. Sectors: household energy (LPG, firewood, grid electricity), transport "
-     "(motorbike petrol), solid waste and livestock (enteric fermentation and manure)."),
-    ("Energy emissions formula",
-     "Energy emissions = LPG + firewood + electricity. LPG t CO2e/yr = LPG kg/month x 12 x 2.984 / 1000. "
-     "Firewood t CO2e/yr = firewood kg/month x 12 x 1.747 / 1000. Electricity t CO2e/yr = kWh/month x 12 x 0.820 / 1000, "
-     "using the CEA CO2 Baseline Database v20 grid factor for India. Firewood burnt in chulhas is often the largest "
-     "household energy source in rural villages; switching to LPG, biogas or electric cooking lowers emissions."),
-    ("Transport emissions formula",
-     "Transport t CO2e/yr = petrol litres/month x 12 x 2.310 kg CO2e/litre / 1000 (IPCC 2006 mobile combustion). "
-     "The survey records the number of motorbikes and the monthly petrol use of the village."),
-    ("Waste emissions formula",
-     "Solid waste t CO2e/yr = waste kg/month x 12 x 0.450 kg CO2e/kg / 1000. The factor is a simplified rural "
-     "default of the IPCC First Order Decay method; methane (CH4) is converted with a GWP of 28."),
-    ("Livestock emissions formula",
-     "Livestock t CO2e/yr = (cows x 980 + goats x 145.6 + sheep x 145.6) kg CO2e/head/yr / 1000. The factors cover "
-     "enteric fermentation and manure methane for Indian cattle, goats and sheep (IPCC 2006 Vol 4 AFOLU, GWP 28). "
-     "Cattle are usually the largest livestock source."),
-    ("Total and per capita emissions",
-     "Total emissions = energy + transport + waste + livestock (t CO2e/yr). Per capita emissions = total x 1000 / "
-     "residents, in kg CO2e per person per year. India's average per capita emission is roughly 1.9 t CO2e/yr; "
-     "rural village household inventories are usually much lower."),
-    ("Emission rasters",
-     "Carbon emission rasters spread each village's yearly emissions over ~30 m cells inside its boundary, weighted by "
-     "the LULC (land use / land cover) raster, so a village's cells add back up to its inventory total. Values are "
-     f"densities in {RASTER_UNIT}. They are calculated from current database values on demand. When the assistant "
-     "shows one, it publishes a unique layer in assistant_temp and retains it for interactive map zooming."),
-    ("Mitigation options",
-     "Typical village mitigation measures: rooftop solar and solar pumps (cut grid electricity emissions), biogas "
-     "plants from cattle dung (replace firewood and LPG and reduce manure methane), improved cookstoves, electric "
-     "two-wheelers, composting and segregation of solid waste, better cattle feed to reduce enteric methane, and tree "
-     "planting on culturable waste and fallow land. The Carbon Lab 3D page simulates such scenarios."),
-    ("Dashboard pages",
-     "Overview: district KPIs. Village Map: GIS map with village polygons and raster overlays. Sectors: demography, "
-     "land and water, energy, transport, waste and livestock data per village. Carbon Emission: IPCC sector breakdown. "
-     "Carbon Lab 3D: 3D village model and net-zero scenarios. Village Comparison and Village Ranking: benchmarking. "
-     "Basic Report (free PDF) and Advanced Report (login) for Pradhans. Settings / Methodology: emission factors."),
-    ("Data sources",
-     "Village list, codes and population: Census of India 2011. Activity data: field baseline survey entered by village "
-     "supervisors and approved by admins, or imported from Excel. Boundaries: Census 2011 village polygons (Survey "
-     "of India), available for all of India on GeoServer. Rasters: LULC, population, groundwater "
-     "potential and recharge suitability layers and the DEM, served by GeoServer. Emission grids are derived from "
-     "the database and LULC on demand."),
-]
+CORPUS_CACHE_JSON = settings.MEDIA_DIR / "data" / "raw" / "rag_corpus_cache.json"
 
 
 @dataclass
@@ -89,7 +52,12 @@ _QUERY_STOP = set("""village villages emission emissions show map display which 
 have has had give me tell about top highest lowest most least many much all list please can could would i we you my our
 is are was were there their them 10 5 3 per cent""".split())
 _SYNONYMS = {w: "formula" for w in "calculate calculated calculation calculations compute computed estimated estimate".split()}
-_SYNONYMS.update({"reduce": "mitigation", "lower": "mitigation", "cut": "mitigation", "cattle": "livestock", "cows": "cattle"})
+_SYNONYMS.update({
+    "reduce": "mitigation", "lower": "mitigation", "cut": "mitigation",
+    "cattle": "livestock", "cows": "cattle", "buffaloes": "buffalo",
+    "method": "methodology", "pdf": "methodology", "limitation": "limitations",
+})
+_KEEP_NUMERIC = {"2006", "2011", "2019", "2023", "2024", "2025", "2026", "727", "820", "1596", "980"}
 
 
 def tokenize(text: str) -> list[str]:
@@ -100,6 +68,22 @@ def _split(title: str, text: str, source: str) -> list[Chunk]:
     words = text.split()
     parts = [" ".join(words[i:i + CHUNK_WORDS]) for i in range(0, max(len(words), 1), CHUNK_WORDS)] or [""]
     return [Chunk(title if len(parts) == 1 else f"{title} ({i + 1})", p, source) for i, p in enumerate(parts)]
+
+
+def _load_or_build_file_corpus() -> list[dict]:
+    if CORPUS_CACHE_JSON.exists():
+        try:
+            data = json.loads(CORPUS_CACHE_JSON.read_text(encoding="utf-8"))
+            if isinstance(data, list) and data:
+                return data
+        except Exception as e:
+            logger.warning("RAG corpus cache read failed (%s); rebuilding", e)
+    try:
+        from script.train_rag import build_rag_corpus
+        return build_rag_corpus()
+    except Exception as e:
+        logger.warning("Dynamic RAG file corpus build skipped (%s)", e)
+        return []
 
 
 class KnowledgeBase:
@@ -113,33 +97,98 @@ class KnowledgeBase:
     async def ensure(self, db: AsyncSession):
         if self.chunks and time.monotonic() - self.built_at < REFRESH_SECONDS:
             return
-        chunks = [c for title, text in METHODOLOGY for c in _split(title, text, "methodology")]
+        chunks: list[Chunk] = []
 
-        for f in (await db.execute(select(EmissionFactor))).scalars():
-            chunks.append(Chunk(
-                f"Emission factor: {f.activity}",
-                f"{f.sector} sector, {f.activity} ({f.fuel_or_source}): {f.emission_factor} kg per {f.unit}, gas {f.gas}, "
-                f"CO2e multiplier {f.co2e_factor}. Source: {f.reference_source or 'n/a'} ({f.publication_year or 'n/a'}).",
-                "emission_factors"))
+        # 1. File-based PDFs (13 Methodology PDFs + 82 Research Papers + ORIGI CSVs)
+        file_docs = await run_in_threadpool(_load_or_build_file_corpus)
+        seen_sources = set()
+        for doc in file_docs:
+            seen_sources.add(doc.get("source", ""))
+            for c in _split(doc["title"], doc["text"], doc["source"]):
+                chunks.append(c)
 
+        # 2. Live DB DatasetMethodology rows (supplements/refreshes file corpus if updated in DB)
+        try:
+            for m in (await db.execute(select(DatasetMethodology).order_by(DatasetMethodology.id))).scalars():
+                src = f"methodology_pdf/{m.slug}"
+                if src not in seen_sources:
+                    body = f"Domain: {m.domain}. Summary: {m.summary} Formula: {m.formula} Sources: {m.sources} Coverage: {m.coverage} Limitations: {m.limitations} {m.full_text}"
+                    chunks.extend(_split(f"Methodology PDF: {m.title}", re.sub(r"\s+", " ", body), src))
+        except Exception as e:
+            logger.debug("DatasetMethodology DB read skipped: %s", e)
+
+        # 3. Live DB ResearchPapers (guarantees highlights/report markdown indexed even if PDF skipped)
+        try:
+            for p in (await db.execute(select(ResearchPaper).order_by(ResearchPaper.sort_order))).scalars():
+                src = f"research_paper/{p.folder}"
+                if src not in seen_sources:
+                    body = f"{p.authors} ({p.year}, {p.journal}). {p.description} {p.highlights_md} {p.report_md}"
+                    chunks.extend(_split(f"Reference Paper: {p.title}", re.sub(r"[#*_>`\-]+", " ", body), src))
+        except Exception as e:
+            logger.debug("ResearchPaper DB read skipped: %s", e)
+
+        # 4. Live Multi-Year Database Aggregates (reflects Pradhan & Admin updates immediately)
+        try:
+            E = VillageEmissions
+            years = list((await db.execute(select(E.year).distinct().order_by(E.year))).scalars())
+            for yr in years:
+                tot = (await db.execute(
+                    select(
+                        func.count(E.id),
+                        func.coalesce(func.sum(Demographics.total_residents), 0),
+                        func.coalesce(func.sum(E.total_co2e_t_yr), 0),
+                        func.coalesce(func.avg(E.per_capita_co2e_kg_yr), 0),
+                        *[func.coalesce(func.sum(col), 0) for col in SECTOR_COLUMNS.values()],
+                    )
+                    .select_from(E)
+                    .outerjoin(Demographics, and_(Demographics.village_id == E.village_id, Demographics.year == E.year))
+                    .where(E.year == yr)
+                )).one()
+                sector_txt = ", ".join(f"{name}: {float(tot[4 + i]):,.1f} t" for i, name in enumerate(SECTOR_COLUMNS))
+                chunks.append(Chunk(
+                    f"Varanasi District Summary ({yr})",
+                    f"Live database totals for year {yr}: {int(tot[0])} villages modeled, {int(tot[1]):,} residents, "
+                    f"total emissions {float(tot[2]):,.1f} t CO2e/yr (mean per capita {float(tot[3]):,.1f} kg CO2e/yr). "
+                    f"Sectoral breakdown: {sector_txt}.",
+                    f"database/summary_{yr}",
+                ))
+        except Exception as e:
+            logger.warning("RAG live summary query failed: %s", e)
+
+        # 5. Active Emission Factors from DB
+        try:
+            for f in (await db.execute(select(EmissionFactor))).scalars():
+                chunks.append(Chunk(
+                    f"Emission factor: {f.activity}",
+                    f"{f.sector} sector, {f.activity} ({f.fuel_or_source}): {f.emission_factor} kg per {f.unit}, gas {f.gas}, "
+                    f"CO2e multiplier {f.co2e_factor}. Source: {f.reference_source or 'n/a'} ({f.publication_year or 'n/a'}).",
+                    "emission_factors",
+                ))
+        except Exception as e:
+            logger.debug("EmissionFactor DB read skipped: %s", e)
+
+        # 6. Raster Allocation & GeoServer Layers
         for key, (title, column, weights) in ALLOCATION.items():
             basis = ", ".join(f"{label} {w:.0%}" for label, w in weights.items()) or "sum of all source rasters"
-            chunks.append(Chunk(f"Emission raster: {title}",
-                                f"Raster layer emission_{key} ({title}) maps inventory column {column} in {RASTER_UNIT}. "
-                                f"Land cover weights: {basis}.", "rasters"))
+            chunks.append(Chunk(
+                f"Emission raster: {title}",
+                f"Raster layer emission_{key} ({title}) maps inventory column {column} in {RASTER_UNIT}. Land cover weights: {basis}.",
+                "rasters",
+            ))
         try:
-            from fastapi.concurrency import run_in_threadpool
             for r in await run_in_threadpool(raster_factors.list_factors):
-                # Emission rasters are already described by the allocation chunks above.
                 if r.get("description"):
-                    chunks.append(Chunk(f"Map layer: {r['title']}", f"{r['layer']} ({r['group']}): {r['description']}",
-                                        "rasters"))
-        except Exception:  # GeoServer offline: methodology still works
-            logger.warning("Assistant knowledge base: GeoServer layer descriptions unavailable")
+                    chunks.append(Chunk(f"Map layer: {r['title']}", f"{r['layer']} ({r['group']}): {r['description']}", "rasters"))
+        except Exception:
+            logger.debug("GeoServer layer descriptions unavailable for RAG")
 
-        rows = await db.execute(select(BlogPost.title, BlogPost.body, BlogPost.slug).where(BlogPost.published.is_(True)))
-        for title, body, slug in rows:
-            chunks.extend(_split(f"Blog: {title}", re.sub(r"[#*_>`-]+", " ", body or ""), f"blog/{slug}"))
+        # 7. Published Blog Posts
+        try:
+            rows = await db.execute(select(BlogPost.title, BlogPost.body, BlogPost.slug).where(BlogPost.published.is_(True)))
+            for title, body, slug in rows:
+                chunks.extend(_split(f"Blog: {title}", re.sub(r"[#*_>`-]+", " ", body or ""), f"blog/{slug}"))
+        except Exception as e:
+            logger.debug("BlogPost DB read skipped: %s", e)
 
         for c in chunks:
             c.tokens = tokenize(f"{c.title} {c.text}")
@@ -149,7 +198,7 @@ class KnowledgeBase:
         self.built_at = time.monotonic()
 
     def _bm25(self, query: str, k1=1.4, b=0.75) -> list[float]:
-        q = [_SYNONYMS.get(t, t) for t in tokenize(query) if t not in _QUERY_STOP and not t.isdigit()]
+        q = [_SYNONYMS.get(t, t) for t in tokenize(query) if t not in _QUERY_STOP and (not t.isdigit() or t in _KEEP_NUMERIC)]
         n = len(self.chunks)
         scores = []
         for c in self.chunks:
@@ -164,8 +213,10 @@ class KnowledgeBase:
 
     async def _embed(self, texts: list[str]) -> list[list[float]]:
         async with httpx.AsyncClient(timeout=120) as client:
-            r = await client.post(f"{settings.OLLAMA_URL}/api/embed",
-                                  json={"model": settings.OLLAMA_EMBED_MODEL, "input": texts})
+            r = await client.post(
+                f"{settings.OLLAMA_URL}/api/embed",
+                json={"model": settings.OLLAMA_EMBED_MODEL, "input": texts},
+            )
             r.raise_for_status()
             return r.json()["embeddings"]
 
@@ -176,33 +227,41 @@ class KnowledgeBase:
             keys = [hashlib.sha1(f"{c.title}\n{c.text}".encode()).hexdigest() for c in self.chunks]
             missing = [i for i, k in enumerate(keys) if k not in self._embeddings]
             if missing:
-                vectors = await self._embed([f"{self.chunks[i].title}. {self.chunks[i].text}" for i in missing])
-                self._embeddings.update({keys[i]: v for i, v in zip(missing, vectors)})
-            (qv,) = await self._embed([query])
-            qn = math.sqrt(sum(x * x for x in qv)) or 1
-            out = []
+                # Batch embed in slices of 64 to keep Ollama HTTP payloads bounded
+                for start in range(0, len(missing), 64):
+                    batch = missing[start:start + 64]
+                    vectors = await self._embed([f"{self.chunks[i].title}. {self.chunks[i].text}" for i in batch])
+                    self._embeddings.update({keys[i]: v for i, v in zip(batch, vectors)})
+            qvec = (await self._embed([query]))[0]
+            qnorm = math.sqrt(sum(x * x for x in qvec)) or 1.0
+            scores = []
             for k in keys:
                 v = self._embeddings[k]
-                out.append(sum(a * b for a, b in zip(qv, v)) / (qn * (math.sqrt(sum(x * x for x in v)) or 1)))
-            return out
-        except Exception:
-            logger.warning("Assistant knowledge base: embeddings unavailable, using keyword search only")
+                vnorm = math.sqrt(sum(x * x for x in v)) or 1.0
+                scores.append(sum(a * b for a, b in zip(qvec, v)) / (qnorm * vnorm))
+            return scores
+        except Exception as e:
+            logger.warning("Assistant semantic search failed (%s); falling back to BM25", e)
             return None
 
     async def search(self, db: AsyncSession, query: str, k: int = 4) -> list[dict]:
         await self.ensure(db)
         bm25 = self._bm25(query)
-        semantic = await self._semantic(query)
-        # Reciprocal rank fusion of the keyword and embedding rankings.
-        fused = [0.0] * len(self.chunks)
-        for scores in filter(None, [bm25, semantic]):
+        sem = await self._semantic(query)
+        if sem is None:
+            ranked = sorted(enumerate(bm25), key=lambda x: -x[1])
+            picked = [i for i, s in ranked[:k] if s > 0]
+            return [{"title": self.chunks[i].title, "text": self.chunks[i].text,
+                     "source": self.chunks[i].source, "score": round(bm25[i], 2)} for i in picked]
+
+        def ranks(scores):
             order = sorted(range(len(scores)), key=lambda i: -scores[i])
-            for rank, i in enumerate(order):
-                if scores[i] > 0:
-                    fused[i] += 1 / (60 + rank)
-        best = sorted((i for i in range(len(fused)) if fused[i] > 0), key=lambda i: -fused[i])[:k]
-        return [{"title": self.chunks[i].title, "text": self.chunks[i].text, "source": self.chunks[i].source,
-                 "score": round(bm25[i], 2)} for i in best]
+            return {i: r for r, i in enumerate(order, start=1)}
+
+        rb, rs = ranks(bm25), ranks(sem)
+        rrf = sorted(range(len(self.chunks)), key=lambda i: -(1 / (60 + rb[i]) + 1 / (60 + rs[i])))
+        return [{"title": self.chunks[i].title, "text": self.chunks[i].text,
+                 "source": self.chunks[i].source, "score": round(bm25[i], 2)} for i in rrf[:k]]
 
 
 knowledge_base = KnowledgeBase()

@@ -1,8 +1,8 @@
 """new update
 
-Revision ID: 91b34cd47561
+Revision ID: a5814f48ca1d
 Revises: 
-Create Date: 2026-11-25 10:15:48.074026
+Create Date: 2026-11-30 11:43:45.860930
 
 """
 from typing import Sequence, Union
@@ -14,7 +14,7 @@ from geoalchemy2 import Geometry
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = '91b34cd47561'
+revision: str = 'a5814f48ca1d'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -32,6 +32,26 @@ def upgrade() -> None:
     sa.UniqueConstraint('block_name')
     )
     op.create_geospatial_index('idx_block_boundaries_geom', 'block_boundaries', ['geom'], unique=False, postgresql_using='gist', postgresql_ops={})
+    op.create_table('dataset_methodologies',
+    sa.Column('slug', sa.String(), nullable=False),
+    sa.Column('domain', sa.String(), nullable=False),
+    sa.Column('title', sa.String(), nullable=False),
+    sa.Column('variables', sa.String(), server_default='', nullable=False),
+    sa.Column('status_badge', sa.String(), server_default='', nullable=False),
+    sa.Column('summary', sa.Text(), server_default='', nullable=False),
+    sa.Column('formula', sa.Text(), server_default='', nullable=False),
+    sa.Column('sources', sa.Text(), server_default='', nullable=False),
+    sa.Column('coverage', sa.Text(), server_default='', nullable=False),
+    sa.Column('limitations', sa.Text(), server_default='', nullable=False),
+    sa.Column('pdf_relpath', sa.String(), server_default='', nullable=False),
+    sa.Column('full_text', sa.Text(), server_default='', nullable=False),
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
+    sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_index(op.f('ix_dataset_methodologies_domain'), 'dataset_methodologies', ['domain'], unique=False)
+    op.create_index(op.f('ix_dataset_methodologies_slug'), 'dataset_methodologies', ['slug'], unique=True)
     op.create_geospatial_table('district_boundary',
     sa.Column('district', sa.String(), nullable=False),
     sa.Column('geom', Geometry(geometry_type='MULTIPOLYGON', srid=4326, dimension=2, spatial_index=False, from_text='ST_GeomFromEWKT', name='geometry', nullable=False), nullable=False),
@@ -104,28 +124,33 @@ def upgrade() -> None:
     sa.Column('state', sa.String(), server_default='Uttar Pradesh', nullable=False),
     sa.Column('latitude', sa.Float(), nullable=True),
     sa.Column('longitude', sa.Float(), nullable=True),
-    sa.Column('data_status', sa.String(), server_default='BASELINE_SURVEY_DATA', nullable=False),
+    sa.Column('data_status', sa.String(), server_default='ORIGINAL_DASHBOARD_DATA', nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
-    sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('village_code')
+    sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_villages_block_name'), 'villages', ['block_name'], unique=False)
+    op.create_index(op.f('ix_villages_village_code'), 'villages', ['village_code'], unique=True)
     op.create_index(op.f('ix_villages_village_name'), 'villages', ['village_name'], unique=False)
     op.create_table('demographics',
-    sa.Column('total_residents', sa.Integer(), server_default=sa.text('0'), nullable=False),
-    sa.Column('total_households', sa.Integer(), server_default=sa.text('0'), nullable=False),
-    sa.Column('total_male', sa.Integer(), server_default=sa.text('0'), nullable=False),
-    sa.Column('total_female', sa.Integer(), server_default=sa.text('0'), nullable=False),
+    sa.Column('total_residents', sa.Integer(), nullable=True),
+    sa.Column('total_households', sa.Integer(), nullable=True),
+    sa.Column('total_male', sa.Integer(), nullable=True),
+    sa.Column('total_female', sa.Integer(), nullable=True),
+    sa.Column('is_estimate', sa.Boolean(), server_default=sa.text('true'), nullable=False),
+    sa.Column('data_level', sa.String(), nullable=True),
     sa.Column('village_id', sa.Integer(), nullable=False),
+    sa.Column('year', sa.Integer(), server_default=sa.text('2025'), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['village_id'], ['villages.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('village_id')
+    sa.UniqueConstraint('village_id', 'year')
     )
+    op.create_index(op.f('ix_demographics_village_id'), 'demographics', ['village_id'], unique=False)
+    op.create_index(op.f('ix_demographics_year'), 'demographics', ['year'], unique=False)
     op.create_table('districts',
     sa.Column('district_code', sa.Integer(), nullable=False),
     sa.Column('district_name', sa.String(), nullable=False),
@@ -139,26 +164,42 @@ def upgrade() -> None:
     )
     op.create_index(op.f('ix_districts_state_code'), 'districts', ['state_code'], unique=False)
     op.create_table('energy_consumption',
-    sa.Column('lpg_monthly_kg', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('firewood_monthly_kg', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('electricity_monthly_kwh', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('lpg_monthly_kg', sa.Float(), nullable=True),
+    sa.Column('lpg_months_covered', sa.Integer(), server_default=sa.text('12'), nullable=False),
+    sa.Column('lpg_is_partial_year', sa.Boolean(), server_default=sa.text('false'), nullable=False),
+    sa.Column('firewood_monthly_kg', sa.Float(), nullable=True),
+    sa.Column('firewood_low_kg', sa.Float(), nullable=True),
+    sa.Column('firewood_high_kg', sa.Float(), nullable=True),
+    sa.Column('electricity_monthly_kwh', sa.Float(), nullable=True),
+    sa.Column('electricity_kwh_low', sa.Float(), nullable=True),
+    sa.Column('electricity_kwh_high', sa.Float(), nullable=True),
+    sa.Column('electricity_co2e_cea727_t_yr', sa.Float(), nullable=True),
+    sa.Column('is_estimate', sa.Boolean(), server_default=sa.text('true'), nullable=False),
+    sa.Column('data_status', sa.String(), nullable=True),
     sa.Column('village_id', sa.Integer(), nullable=False),
+    sa.Column('year', sa.Integer(), server_default=sa.text('2025'), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['village_id'], ['villages.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('village_id')
+    sa.UniqueConstraint('village_id', 'year')
     )
+    op.create_index(op.f('ix_energy_consumption_village_id'), 'energy_consumption', ['village_id'], unique=False)
+    op.create_index(op.f('ix_energy_consumption_year'), 'energy_consumption', ['year'], unique=False)
     op.create_table('land_use',
-    sa.Column('total_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('builtup_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('agri_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('forest_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('barren_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('culturable_waste_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('fallow_land_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('remaining_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('total_area_ha', sa.Float(), nullable=True),
+    sa.Column('builtup_area_ha', sa.Float(), nullable=True),
+    sa.Column('agri_area_ha', sa.Float(), nullable=True),
+    sa.Column('forest_area_ha', sa.Float(), nullable=True),
+    sa.Column('barren_area_ha', sa.Float(), nullable=True),
+    sa.Column('culturable_waste_ha', sa.Float(), nullable=True),
+    sa.Column('fallow_land_ha', sa.Float(), nullable=True),
+    sa.Column('remaining_area_ha', sa.Float(), nullable=True),
+    sa.Column('is_town', sa.Boolean(), nullable=True),
+    sa.Column('flag_area_mismatch', sa.Boolean(), nullable=True),
+    sa.Column('data_level', sa.String(), nullable=True),
+    sa.Column('source_note', sa.Text(), nullable=True),
     sa.Column('village_id', sa.Integer(), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
@@ -168,18 +209,48 @@ def upgrade() -> None:
     sa.UniqueConstraint('village_id')
     )
     op.create_table('livestock_population',
-    sa.Column('cows_count', sa.Integer(), server_default=sa.text('0'), nullable=False),
-    sa.Column('goats_count', sa.Integer(), server_default=sa.text('0'), nullable=False),
-    sa.Column('sheep_count', sa.Integer(), server_default=sa.text('0'), nullable=False),
-    sa.Column('total_livestock', sa.Integer(), server_default=sa.text('0'), nullable=False),
+    sa.Column('cows_count', sa.Integer(), nullable=True),
+    sa.Column('buffalo_count', sa.Integer(), nullable=True),
+    sa.Column('goats_count', sa.Integer(), nullable=True),
+    sa.Column('sheep_count', sa.Integer(), nullable=True),
+    sa.Column('total_livestock', sa.Integer(), nullable=True),
+    sa.Column('is_estimate', sa.Boolean(), server_default=sa.text('true'), nullable=False),
+    sa.Column('data_level', sa.String(), nullable=True),
     sa.Column('village_id', sa.Integer(), nullable=False),
+    sa.Column('year', sa.Integer(), server_default=sa.text('2025'), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['village_id'], ['villages.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('village_id')
+    sa.UniqueConstraint('village_id', 'year')
     )
+    op.create_index(op.f('ix_livestock_population_village_id'), 'livestock_population', ['village_id'], unique=False)
+    op.create_index(op.f('ix_livestock_population_year'), 'livestock_population', ['year'], unique=False)
+    op.create_table('lpg_monthly_2026',
+    sa.Column('jan_kg', sa.Float(), nullable=True),
+    sa.Column('feb_kg', sa.Float(), nullable=True),
+    sa.Column('mar_kg', sa.Float(), nullable=True),
+    sa.Column('apr_kg', sa.Float(), nullable=True),
+    sa.Column('may_kg', sa.Float(), nullable=True),
+    sa.Column('jun_kg', sa.Float(), nullable=True),
+    sa.Column('jul_kg', sa.Float(), nullable=True),
+    sa.Column('aug_kg', sa.Float(), nullable=True),
+    sa.Column('sep_kg', sa.Float(), nullable=True),
+    sa.Column('oct_kg', sa.Float(), nullable=True),
+    sa.Column('jan_oct_total_kg', sa.Float(), nullable=True),
+    sa.Column('jan_oct_co2e_t', sa.Float(), nullable=True),
+    sa.Column('village_id', sa.Integer(), nullable=False),
+    sa.Column('year', sa.Integer(), server_default=sa.text('2025'), nullable=False),
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
+    sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
+    sa.ForeignKeyConstraint(['village_id'], ['villages.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('village_id', 'year')
+    )
+    op.create_index(op.f('ix_lpg_monthly_2026_village_id'), 'lpg_monthly_2026', ['village_id'], unique=False)
+    op.create_index(op.f('ix_lpg_monthly_2026_year'), 'lpg_monthly_2026', ['year'], unique=False)
     op.create_table('research_paper_files',
     sa.Column('paper_id', sa.Integer(), nullable=False),
     sa.Column('file_type', sa.String(), nullable=False),
@@ -196,51 +267,80 @@ def upgrade() -> None:
     )
     op.create_index(op.f('ix_research_paper_files_paper_id'), 'research_paper_files', ['paper_id'], unique=False)
     op.create_table('transport_activity',
-    sa.Column('motorbikes_count', sa.Integer(), server_default=sa.text('0'), nullable=False),
-    sa.Column('petrol_monthly_litres', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('motorbikes_count', sa.Integer(), nullable=True),
+    sa.Column('petrol_monthly_litres', sa.Float(), nullable=True),
+    sa.Column('is_estimate', sa.Boolean(), server_default=sa.text('true'), nullable=False),
+    sa.Column('estimate_status', sa.String(), nullable=True),
     sa.Column('village_id', sa.Integer(), nullable=False),
+    sa.Column('year', sa.Integer(), server_default=sa.text('2025'), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['village_id'], ['villages.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('village_id')
+    sa.UniqueConstraint('village_id', 'year')
     )
+    op.create_index(op.f('ix_transport_activity_village_id'), 'transport_activity', ['village_id'], unique=False)
+    op.create_index(op.f('ix_transport_activity_year'), 'transport_activity', ['year'], unique=False)
     op.create_table('village_emissions',
     sa.Column('lpg_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('firewood_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('electricity_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('electricity_cea727_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('energy_total_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('transport_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('waste_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('cattle_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('buffalo_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('goat_sheep_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('livestock_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('total_co2e_t_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('per_capita_co2e_kg_yr', sa.Float(), server_default=sa.text('0'), nullable=False),
     sa.Column('village_id', sa.Integer(), nullable=False),
+    sa.Column('year', sa.Integer(), server_default=sa.text('2025'), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['village_id'], ['villages.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('village_id')
+    sa.UniqueConstraint('village_id', 'year')
     )
+    op.create_index(op.f('ix_village_emissions_village_id'), 'village_emissions', ['village_id'], unique=False)
+    op.create_index(op.f('ix_village_emissions_year'), 'village_emissions', ['year'], unique=False)
     op.create_table('waste_management',
-    sa.Column('waste_monthly_kg', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('waste_monthly_kg', sa.Float(), nullable=True),
+    sa.Column('waste_rate_kg_person_day', sa.Float(), nullable=True),
+    sa.Column('is_estimate', sa.Boolean(), server_default=sa.text('true'), nullable=False),
+    sa.Column('data_status', sa.String(), nullable=True),
     sa.Column('village_id', sa.Integer(), nullable=False),
+    sa.Column('year', sa.Integer(), server_default=sa.text('2025'), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('modified_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['village_id'], ['villages.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('village_id')
+    sa.UniqueConstraint('village_id', 'year')
     )
+    op.create_index(op.f('ix_waste_management_village_id'), 'waste_management', ['village_id'], unique=False)
+    op.create_index(op.f('ix_waste_management_year'), 'waste_management', ['year'], unique=False)
     op.create_table('water_resources',
-    sa.Column('pond_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('river_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('canal_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('well_irrig_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('other_water_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
-    sa.Column('total_water_area_ha', sa.Float(), server_default=sa.text('0'), nullable=False),
+    sa.Column('pond_area_ha', sa.Float(), nullable=True),
+    sa.Column('river_area_ha', sa.Float(), nullable=True),
+    sa.Column('canal_area_ha', sa.Float(), nullable=True),
+    sa.Column('stream_drain_area_ha', sa.Float(), nullable=True),
+    sa.Column('osm_len_km_canal', sa.Float(), nullable=True),
+    sa.Column('wbc_water_bodies_count', sa.Integer(), nullable=True),
+    sa.Column('well_irrig_area_ha', sa.Float(), nullable=True),
+    sa.Column('tank_irrig_area_ha', sa.Float(), nullable=True),
+    sa.Column('other_irrig_area_ha', sa.Float(), nullable=True),
+    sa.Column('total_irrig_area_ha', sa.Float(), nullable=True),
+    sa.Column('mi6_net_irrig_area_ha', sa.Float(), nullable=True),
+    sa.Column('other_water_ha', sa.Float(), nullable=True),
+    sa.Column('total_water_area_ha', sa.Float(), nullable=True),
+    sa.Column('water_confidence', sa.String(), nullable=True),
+    sa.Column('pond_area_source', sa.Text(), nullable=True),
+    sa.Column('flag_water_gt_census', sa.Boolean(), nullable=True),
+    sa.Column('flag_likely_cause', sa.String(), nullable=True),
     sa.Column('village_id', sa.Integer(), nullable=False),
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
@@ -362,18 +462,34 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_subdistricts_district_code'), table_name='subdistricts')
     op.drop_table('subdistricts')
     op.drop_table('water_resources')
+    op.drop_index(op.f('ix_waste_management_year'), table_name='waste_management')
+    op.drop_index(op.f('ix_waste_management_village_id'), table_name='waste_management')
     op.drop_table('waste_management')
+    op.drop_index(op.f('ix_village_emissions_year'), table_name='village_emissions')
+    op.drop_index(op.f('ix_village_emissions_village_id'), table_name='village_emissions')
     op.drop_table('village_emissions')
+    op.drop_index(op.f('ix_transport_activity_year'), table_name='transport_activity')
+    op.drop_index(op.f('ix_transport_activity_village_id'), table_name='transport_activity')
     op.drop_table('transport_activity')
     op.drop_index(op.f('ix_research_paper_files_paper_id'), table_name='research_paper_files')
     op.drop_table('research_paper_files')
+    op.drop_index(op.f('ix_lpg_monthly_2026_year'), table_name='lpg_monthly_2026')
+    op.drop_index(op.f('ix_lpg_monthly_2026_village_id'), table_name='lpg_monthly_2026')
+    op.drop_table('lpg_monthly_2026')
+    op.drop_index(op.f('ix_livestock_population_year'), table_name='livestock_population')
+    op.drop_index(op.f('ix_livestock_population_village_id'), table_name='livestock_population')
     op.drop_table('livestock_population')
     op.drop_table('land_use')
+    op.drop_index(op.f('ix_energy_consumption_year'), table_name='energy_consumption')
+    op.drop_index(op.f('ix_energy_consumption_village_id'), table_name='energy_consumption')
     op.drop_table('energy_consumption')
     op.drop_index(op.f('ix_districts_state_code'), table_name='districts')
     op.drop_table('districts')
+    op.drop_index(op.f('ix_demographics_year'), table_name='demographics')
+    op.drop_index(op.f('ix_demographics_village_id'), table_name='demographics')
     op.drop_table('demographics')
     op.drop_index(op.f('ix_villages_village_name'), table_name='villages')
+    op.drop_index(op.f('ix_villages_village_code'), table_name='villages')
     op.drop_index(op.f('ix_villages_block_name'), table_name='villages')
     op.drop_table('villages')
     op.drop_geospatial_index('idx_village_boundaries_geom', table_name='village_boundaries', postgresql_using='gist', column_name='geom')
@@ -383,6 +499,9 @@ def downgrade() -> None:
     op.drop_table('emission_factors')
     op.drop_geospatial_index('idx_district_boundary_geom', table_name='district_boundary', postgresql_using='gist', column_name='geom')
     op.drop_geospatial_table('district_boundary')
+    op.drop_index(op.f('ix_dataset_methodologies_slug'), table_name='dataset_methodologies')
+    op.drop_index(op.f('ix_dataset_methodologies_domain'), table_name='dataset_methodologies')
+    op.drop_table('dataset_methodologies')
     op.drop_geospatial_index('idx_block_boundaries_geom', table_name='block_boundaries', postgresql_using='gist', column_name='geom')
     op.drop_geospatial_table('block_boundaries')
     # ### end Alembic commands ###

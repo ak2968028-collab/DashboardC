@@ -20,7 +20,7 @@ from app.api.service.submission_svc.fields import (
 from app.database.crud.location.async_crud import Location_crud
 from app.database.crud.user.async_crud import Submission_crud
 from app.database.crud.village.async_crud import Village_crud, Village_record_crud
-from app.database.models import DataSubmission, User, Village
+from app.database.models import DEFAULT_YEAR, DataSubmission, User, Village
 from app.database.models.user import STATUS_APPROVED, STATUS_PENDING, STATUS_REJECTED, VERIFY_DONE
 
 TEMPLATE_SHEET = "Survey Data"
@@ -68,12 +68,13 @@ def clean_values(raw: dict) -> dict:
 def check_warnings(values: dict) -> list[str]:
     """Consistency checks shown to the admin; they do not block a submission."""
     v = with_derived(values)
+    n = lambda k: v.get(k) or 0
     warnings = []
-    if v["total_area_ha"] > 0 and v["builtup_area_ha"] + v["agri_area_ha"] + v["forest_area_ha"] > v["total_area_ha"] * 1.05:
+    if n("total_area_ha") > 0 and n("builtup_area_ha") + n("agri_area_ha") + n("forest_area_ha") > n("total_area_ha") * 1.05:
         warnings.append("Built-up + agricultural + forest area is more than the total village area.")
-    if v["total_male"] + v["total_female"] and v["total_male"] + v["total_female"] != v["total_residents"]:
+    if n("total_male") + n("total_female") and n("total_male") + n("total_female") != n("total_residents"):
         warnings.append("Male + female population does not equal total residents.")
-    if v["total_households"] > v["total_residents"] > 0:
+    if n("total_households") > n("total_residents") > 0:
         warnings.append("There are more households than residents.")
     return warnings
 
@@ -188,12 +189,16 @@ class submission_svc:
                 .values(data_status=APPROVED_DATA_STATUS, modified_at=func.now()).returning(Village.id))
 
         values = with_derived({**(current or {}), **submission.values})
-        for model, row in record_rows(village_id, values).items():
+        for model, row in record_rows(village_id, values, year=DEFAULT_YEAR).items():
             await Village_record_crud(db, model).upsert([row])
 
         submission.status, submission.review_comment = STATUS_APPROVED, comment
         submission.reviewed_by, submission.reviewed_at = admin.id, datetime.now()
-        return await recompute_and_save_all_emissions(db)
+        await db.flush()
+        recalculated = await recompute_and_save_all_emissions(db, year=DEFAULT_YEAR)
+        from app.api.service.chat_svc.knowledge import knowledge_base
+        knowledge_base.built_at = 0.0  # refresh RAG stats after Pradhan update
+        return recalculated
 
     async def reject(db: AsyncSession, admin: User, submission_id: int, comment: str):
         submission = await submission_svc._pending(db, submission_id)

@@ -1,8 +1,11 @@
 # Survey attributes a village supervisor can submit, grouped by dashboard section.
 # Totals marked derived are recomputed from their parts on approval, not entered.
 from app.database.models import (
-    Demographics, EnergyConsumption, LandUse, LivestockPopulation, TransportActivity, WasteManagement, WaterResources,
+    DEFAULT_YEAR, Demographics, EnergyConsumption, LandUse, LivestockPopulation, TransportActivity, WasteManagement,
+    WaterResources,
 )
+
+YEARLY_MODELS = {Demographics, EnergyConsumption, WasteManagement, TransportActivity, LivestockPopulation}
 
 # (key, label, unit, integer?)
 SECTIONS = [
@@ -42,6 +45,7 @@ SECTIONS = [
     ]),
     ("Livestock", LivestockPopulation, [
         ("cows_count", "Cows / cattle", "head", True),
+        ("buffalo_count", "Buffaloes", "head", True),
         ("goats_count", "Goats", "head", True),
         ("sheep_count", "Sheep", "head", True),
     ]),
@@ -59,18 +63,33 @@ REQUIRED_FOR_NEW_VILLAGE = ["total_residents", "total_area_ha"]
 
 
 def with_derived(values: dict) -> dict:
-    """Adds the totals the dashboard stores alongside the entered values."""
-    v = {k: values.get(k) or 0 for k in FIELD_KEYS}
-    v["remaining_area_ha"] = max(0.0, v["total_area_ha"] - (v["builtup_area_ha"] + v["agri_area_ha"] + v["forest_area_ha"]))
-    v["total_water_area_ha"] = v["pond_area_ha"] + v["river_area_ha"] + v["canal_area_ha"] + v["other_water_ha"]
-    v["total_livestock"] = v["cows_count"] + v["goats_count"] + v["sheep_count"]
+    """Adds dashboard derived totals while preserving explicitly untouched fields cleanly."""
+    v = dict(values)
+    for k in FIELD_KEYS:
+        if k not in v:
+            v[k] = None
+    num_of = lambda k: v.get(k) or 0
+    v["remaining_area_ha"] = max(0.0, num_of("total_area_ha") - (num_of("builtup_area_ha") + num_of("agri_area_ha") + num_of("forest_area_ha")))
+    v["total_water_area_ha"] = num_of("pond_area_ha") + num_of("river_area_ha") + num_of("canal_area_ha") + num_of("other_water_ha")
+    v["total_livestock"] = num_of("cows_count") + num_of("buffalo_count") + num_of("goats_count") + num_of("sheep_count")
     return v
 
 
-def record_rows(village_id: int, values: dict) -> dict:
-    """{model: row} for every village parameter table, from complete (derived) values."""
+def record_rows(village_id: int, values: dict, year: int = DEFAULT_YEAR) -> dict:
+    """{model: row} for every village parameter table, marking approved Pradhan entries as non-estimated primary data."""
     derived = {LandUse: ["remaining_area_ha"], WaterResources: ["total_water_area_ha"], LivestockPopulation: ["total_livestock"]}
+    extra = {
+        Demographics: {"is_estimate": False},
+        EnergyConsumption: {"lpg_months_covered": 12, "lpg_is_partial_year": False},
+        TransportActivity: {"estimate_status": "pradhan_verified"},
+    }
     return {
-        model: {"village_id": village_id, **{k: values[k] for k, *_ in fields}, **{k: values[k] for k in derived.get(model, [])}}
+        model: {
+            "village_id": village_id,
+            **({"year": year} if model in YEARLY_MODELS else {}),
+            **{k: values[k] for k, *_ in fields},
+            **{k: values[k] for k in derived.get(model, [])},
+            **extra.get(model, {}),
+        }
         for _, model, fields in SECTIONS
     }

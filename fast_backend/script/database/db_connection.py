@@ -15,11 +15,19 @@ DB_HOST = os.getenv("POSTGRES_HOST", "localhost")
 DB_PORT = os.getenv("POSTGRES_PORT", "5432")
 DB_NAME = os.getenv("POSTGRES_DB", "varanasi")
 
-# The source data: loaders only read from media/ and write to the database.
+# Normalized source CSVs built from media/data/ORIGI/ into media/data/raw/.
 MEDIA_DIR = os.path.join(BACKEND_DIR, "media")
 RAW_DATA_DIR = os.path.join(MEDIA_DIR, "data", "raw")
-VILLAGE_FILE = os.path.join(RAW_DATA_DIR, "village_locations.csv")
-SURVEY_FILE = os.path.join(RAW_DATA_DIR, "village_survey.csv")
+VILLAGE_FILE = os.path.join(RAW_DATA_DIR, "villages.csv")
+DEMOGRAPHICS_FILE = os.path.join(RAW_DATA_DIR, "demographics.csv")
+LAND_USE_FILE = os.path.join(RAW_DATA_DIR, "land_use.csv")
+WATER_RESOURCES_FILE = os.path.join(RAW_DATA_DIR, "water_resources.csv")
+ENERGY_FILE = os.path.join(RAW_DATA_DIR, "energy_consumption.csv")
+LPG_MONTHLY_2026_FILE = os.path.join(RAW_DATA_DIR, "lpg_monthly_2026.csv")
+WASTE_FILE = os.path.join(RAW_DATA_DIR, "waste_management.csv")
+TRANSPORT_FILE = os.path.join(RAW_DATA_DIR, "transport_activity.csv")
+LIVESTOCK_FILE = os.path.join(RAW_DATA_DIR, "livestock_population.csv")
+METHODOLOGIES_FILE = os.path.join(RAW_DATA_DIR, "dataset_methodologies.csv")
 
 # Create the database engine
 engine = create_engine(f"postgresql+psycopg2://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}")

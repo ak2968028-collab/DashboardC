@@ -1,12 +1,12 @@
 import json
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.crud.base.async_base import CrudBase
 from app.database.crud.village.async_crud import SECTOR_COLUMNS, _joined
 from app.database.models import (
-    BlockBoundary, Demographics, DistrictBoundary, Village, VillageBoundary, VillageEmissions,
+    BlockBoundary, DEFAULT_YEAR, Demographics, DistrictBoundary, Village, VillageBoundary, VillageEmissions,
 )
 
 E = VillageEmissions
@@ -38,7 +38,7 @@ class Report_crud(CrudBase):
             select(VillageBoundary.village_code, _geojson(VillageBoundary.geom, OVERVIEW_TOLERANCE).label("geom"),
                    E.per_capita_co2e_kg_yr)
             .outerjoin(Village, Village.village_code == VillageBoundary.village_code)
-            .outerjoin(E, E.village_id == Village.id)
+            .outerjoin(E, and_(E.village_id == Village.id, E.year == DEFAULT_YEAR))
         )
         target = (await self.db.execute(select(
             _geojson(VillageBoundary.geom).label("geom"),
@@ -63,14 +63,14 @@ class Report_crud(CrudBase):
             func.rank().over(partition_by=Village.block_name, order_by=E.per_capita_co2e_kg_yr).label("block_rank"),
             func.count().over().label("villages"),
             func.count().over(partition_by=Village.block_name).label("block_villages"),
-        ).join(E, E.village_id == Village.id).subquery()
+        ).join(E, and_(E.village_id == Village.id, E.year == DEFAULT_YEAR)).subquery()
         rank = (await self.db.execute(select(ranked).where(ranked.c.village_code == village_code))).mappings().first()
 
         def per_capita(where=None):
             # Sum of emissions / sum of population, so large villages weigh more than in an average of ratios.
             pop = func.nullif(func.sum(Demographics.total_residents), 0)
             columns = {"total": E.total_co2e_t_yr, **SECTOR_COLUMNS}
-            query = _joined(*[(func.coalesce(func.sum(col), 0) * 1000 / pop).label(name) for name, col in columns.items()])
+            query = _joined(*[(func.coalesce(func.sum(col), 0) * 1000 / pop).label(name) for name, col in columns.items()], year=DEFAULT_YEAR)
             return query.where(where) if where is not None else query
 
         block = (await self.db.execute(per_capita(Village.block_name == block_name))).mappings().one()

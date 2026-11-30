@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
 import type { House3D, ParcelUse, VillageScene } from "@/lib/types";
 
-export type SourceKey = "lpg" | "firewood" | "electricity" | "petrol" | "waste" | "cow" | "goat" | "sheep";
+export type SourceKey = "lpg" | "firewood" | "electricity" | "petrol" | "waste" | "cow" | "buffalo" | "goat" | "sheep";
 export type Emissions = Record<SourceKey, number>;
 
 export const SOURCE_COLORS: Record<SourceKey, string> = {
   lpg: "#5c8fd6", firewood: "#8d6e63", electricity: "#f9a825", petrol: "#e53935",
-  waste: "#8e24aa", cow: "#ef6c00", goat: "#c0ca33", sheep: "#26a69a",
+  waste: "#8e24aa", cow: "#ef6c00", buffalo: "#bf360c", goat: "#c0ca33", sheep: "#26a69a",
 };
 
 interface SceneProps {
@@ -147,6 +147,7 @@ function demoLayout(): Layout {
       lpg: [-5, -8.5, 3.2 + elevAt(-5, -8.5)], firewood: [-6, -5, 3.2 + elevAt(-6, -5)],
       electricity: [8, -8, 7.5 + elevAt(8, -8)], petrol: [0.5, 3.2, 1.4 + elevAt(0.5, 3.2)],
       waste: [8, 1, 2.2 + elevAt(8, 1)], cow: [-7.5, 7, 1.8 + elevAt(-7.5, 7)],
+      buffalo: [-5.8, 7.6, 1.8 + elevAt(-5.8, 7.6)],
       goat: [-4, 9, 1.4 + elevAt(-4, 9)], sheep: [-3.5, 6.2, 1.4 + elevAt(-3.5, 6.2)],
     },
     elevAt,
@@ -292,6 +293,7 @@ function villageLayout(v: VillageScene): Layout {
       petrol: [road[0]?.[0] ?? 0, road[0]?.[1] ?? 0, 1.2 + elevAt(road[0]?.[0] ?? 0, road[0]?.[1] ?? 0)],
       waste: [dump[0], dump[1], 1.6 + elevAt(dump[0], dump[1])],
       cow: [pc[0], pc[1], 1.4 + elevAt(pc[0], pc[1])],
+      buffalo: [pc[0] + 0.8, pc[1] + 0.6, 1.4 + elevAt(pc[0] + 0.8, pc[1] + 0.6)],
       goat: [pc[0] + 1.2, pc[1] - 0.8, 1.1 + elevAt(pc[0] + 1.2, pc[1] - 0.8)],
       sheep: [pc[0] - 1.2, pc[1] + 0.8, 1.1 + elevAt(pc[0] - 1.2, pc[1] + 0.8)],
     },
@@ -572,7 +574,7 @@ export default function CarbonLabScene({
       });
       const dumpR = Math.max(0.5, u);
       tick("waste", () => emit([L.dump[0] + rand(-dumpR, dumpR), L.dump[1] + rand(-dumpR, dumpR), 0.9 * dumpR], hex("#ab47bc"), { size: rand(0.15, 0.3) * puff, up: rand(0.8, 1.4), glow: true }));
-      for (const kind of ["cow", "goat", "sheep"] as const) {
+      for (const kind of ["cow", "buffalo", "goat", "sheep"] as const) {
         tick(kind, () => {
           const herd = animals.filter((a) => a.kind === kind);
           if (!herd.length) return;
@@ -748,17 +750,19 @@ export default function CarbonLabScene({
 
       // Herds sized by head count relative to the survey.
       const animals: { p: Vec3; kind: SourceKey }[] = [];
-      (["cow", "goat", "sheep"] as const).forEach((kind, ki) => {
+      (["cow", "buffalo", "goat", "sheep"] as const).forEach((kind, ki) => {
         const ratio = base[kind] > 0 ? e[kind] / base[kind] : e[kind] > 0 ? 1 : 0;
-        const n = Math.min(kind === "cow" ? 10 : 8, Math.round((kind === "cow" ? 4 : 3) * ratio));
+        const isLarge = kind === "cow" || kind === "buffalo";
+        const n = Math.min(isLarge ? 10 : 8, Math.round((isLarge ? 4 : 3) * ratio));
         const au = Math.max(0.6, u);
         for (let i = 0; i < n; i++) {
           const seed = ki * 13 + i * 7.3;
           const [sx, sy] = L.pasture[(ki * 10 + i) % L.pasture.length];
           const px = sx + Math.sin(time * 0.2 + seed) * 0.4 * au;
           const py = sy + Math.cos(time * 0.15 + seed) * 0.4 * au;
-          const height = (kind === "cow" ? 1.15 : kind === "goat" ? 0.9 : 0.8) * au;
-          const img = kind === "sheep" ? "sheep" : `${kind}${i % 2 ? "2" : ""}`;
+          const height = (isLarge ? 1.15 : kind === "goat" ? 0.9 : 0.8) * au;
+          const baseIcon = kind === "buffalo" ? "cow" : kind;
+          const img = baseIcon === "sheep" ? "sheep" : `${baseIcon}${i % 2 ? "2" : ""}`;
           const pz = L.elevAt(px, py);
           const next: Vec3 = [px + Math.cos(time * 0.2 + seed) * 0.08, py - Math.sin(time * 0.15 + seed) * 0.06, pz];
           sprites.push({ at: [px, py, pz], img, height, flip: goesLeft([px, py, pz], next) });
@@ -1210,5 +1214,5 @@ const WALLS = ["#ffe0b2", "#ffccbc", "#fff9c4", "#d7ccc8", "#ffecb3"];
 
 const LABELS: Record<SourceKey, string> = {
   lpg: "LPG", firewood: "Firewood", electricity: "Power plant (off-site)", petrol: "Bikes",
-  waste: "Waste dump", cow: "Cattle", goat: "Goats", sheep: "Sheep",
+  waste: "Waste dump", cow: "Cattle", buffalo: "Buffaloes", goat: "Goats", sheep: "Sheep",
 };

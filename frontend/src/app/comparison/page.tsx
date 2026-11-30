@@ -18,9 +18,9 @@ import { QUALITATIVE, SimpleBarChart } from "@/components/charts";
 import { useDashboard, villageLabel } from "@/components/DashboardContext";
 import type { Basemap, SwipeLayer } from "@/components/SwipeMap";
 import { VillageCombobox } from "@/components/VillageSelector";
-import { CarbonLoader } from "@/components/ui";
+import { CarbonLoader, InfoTag } from "@/components/ui";
 import { useEmissionGrid } from "@/lib/api";
-import { fmt, num } from "@/lib/format";
+import { fmt, fmtOpt, num } from "@/lib/format";
 import type { Village } from "@/lib/types";
 
 // Leaflet needs the browser window, so the maps are client-only.
@@ -52,23 +52,25 @@ const LANDCOVER_LEGEND = [
 
 const MAX_VILLAGES = 5;
 
-const MATRIX: { label: string; key: keyof Village; decimals?: number }[] = [
+const MATRIX: { label: string; key: keyof Village; decimals?: number; infoSlug?: string }[] = [
   { label: "Block", key: "block_name" },
-  { label: "Residents", key: "total_residents", decimals: 0 },
-  { label: "Households", key: "total_households", decimals: 0 },
-  { label: "Total Area (ha)", key: "total_area_ha", decimals: 2 },
-  { label: "Built-up (ha)", key: "builtup_area_ha", decimals: 2 },
-  { label: "Agricultural (ha)", key: "agri_area_ha", decimals: 2 },
-  { label: "Water Bodies (ha)", key: "total_water_area_ha", decimals: 2 },
-  { label: "LPG (kg/mo)", key: "lpg_monthly_kg", decimals: 1 },
-  { label: "Firewood (kg/mo)", key: "firewood_monthly_kg", decimals: 1 },
-  { label: "Electricity (kWh/mo)", key: "electricity_monthly_kwh", decimals: 1 },
-  { label: "Solid Waste (kg/mo)", key: "waste_monthly_kg", decimals: 1 },
-  { label: "Motorbikes", key: "motorbikes_count", decimals: 0 },
-  { label: "Petrol (L/mo)", key: "petrol_monthly_litres", decimals: 1 },
-  { label: "Total Livestock", key: "total_livestock", decimals: 0 },
-  { label: "Total Carbon (t/yr)", key: "total_co2e_t_yr", decimals: 2 },
-  { label: "Per Capita (kg/yr)", key: "per_capita_co2e_kg_yr", decimals: 2 },
+  { label: "Residents", key: "total_residents", decimals: 0, infoSlug: "demography" },
+  { label: "Households", key: "total_households", decimals: 0, infoSlug: "demography" },
+  { label: "Total Area (ha)", key: "total_area_ha", decimals: 2, infoSlug: "total_area" },
+  { label: "Built-up (ha)", key: "builtup_area_ha", decimals: 2, infoSlug: "builtup_area" },
+  { label: "Agricultural (ha)", key: "agri_area_ha", decimals: 2, infoSlug: "agricultural_area" },
+  { label: "Water Bodies (ha)", key: "total_water_area_ha", decimals: 2, infoSlug: "water_resources" },
+  { label: "LPG (kg/mo)", key: "lpg_monthly_kg", decimals: 1, infoSlug: "lpg" },
+  { label: "Firewood (kg/mo)", key: "firewood_monthly_kg", decimals: 1, infoSlug: "firewood" },
+  { label: "Electricity (kWh/mo)", key: "electricity_monthly_kwh", decimals: 1, infoSlug: "electricity" },
+  { label: "Solid Waste (kg/mo)", key: "waste_monthly_kg", decimals: 1, infoSlug: "solid_waste" },
+  { label: "Motorbikes", key: "motorbikes_count", decimals: 0, infoSlug: "transport" },
+  { label: "Petrol (L/mo)", key: "petrol_monthly_litres", decimals: 1, infoSlug: "transport" },
+  { label: "Cows / Cattle", key: "cows_count", decimals: 0, infoSlug: "cattle_buffalo" },
+  { label: "Buffaloes", key: "buffalo_count", decimals: 0, infoSlug: "cattle_buffalo" },
+  { label: "Total Livestock", key: "total_livestock", decimals: 0, infoSlug: "cattle_buffalo" },
+  { label: "Total Carbon (t/yr)", key: "total_co2e_t_yr", decimals: 2, infoSlug: "carbon_inventory" },
+  { label: "Per Capita (kg/yr)", key: "per_capita_co2e_kg_yr", decimals: 2, infoSlug: "carbon_inventory" },
 ];
 
 export default function ComparisonPage() {
@@ -85,6 +87,9 @@ export default function ComparisonPage() {
     setDistrictCode,
     setSubdistrictCode,
     selectedCode,
+    year,
+    setYear,
+    availableYears,
     showCodes,
   } = useDashboard();
 
@@ -180,7 +185,7 @@ export default function ComparisonPage() {
           <div className="scalgo-brand-text">
             <span className="scalgo-brand-title">Village Comparison Workbench</span>
             <span className="scalgo-brand-sub">
-              {left && right ? `${left.village_name} vs ${right.village_name}` : "Select two villages to compare"}
+              {left && right ? `${left.village_name} vs ${right.village_name}` : "Select two villages to compare"} ({year})
             </span>
           </div>
         </div>
@@ -317,6 +322,16 @@ export default function ComparisonPage() {
                           <option value="">All sub-districts</option>
                           {subdistricts.map((s) => (
                             <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="scalgo-field">
+                        <span>Inventory Year</span>
+                        <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                          {availableYears.map((y) => (
+                            <option key={y} value={y}>
+                              {y}{y === 2026 ? " (Jan–Oct LPG)" : y === 2025 ? " (Complete)" : ""}
+                            </option>
                           ))}
                         </select>
                       </label>
@@ -622,10 +637,15 @@ export default function ComparisonPage() {
                       <tbody>
                         {MATRIX.map((m) => (
                           <tr key={m.key} className="scalgo-rank-row">
-                            <td><b>{m.label}</b></td>
+                            <td>
+                              <span className="th-inner">
+                                <b>{m.label}</b>
+                                {m.infoSlug && <InfoTag slug={m.infoSlug} compact />}
+                              </span>
+                            </td>
                             {chosen.map((v) => (
                               <td key={v.village_code} className="num">
-                                {m.decimals !== undefined ? fmt(v[m.key] as number | null, m.decimals) : String(v[m.key] ?? "")}
+                                {m.decimals !== undefined ? fmtOpt(v[m.key] as number | null, m.decimals) : String(v[m.key] ?? "No data")}
                               </td>
                             ))}
                           </tr>

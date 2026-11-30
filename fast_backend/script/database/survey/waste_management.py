@@ -2,29 +2,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_connection import SURVEY_FILE, VILLAGE_FILE, engine, table_has_rows  # noqa: E402
-from survey_csv import survey_table  # noqa: E402
-
-# Table name and survey file
-TABLE_NAME = 'waste_management'
-
-
-def load_survey_to_db():
-    try:
-        if table_has_rows(TABLE_NAME):
-            print(f"{TABLE_NAME} already has data, skipping.")
-            return
-        # Read the survey CSV columns for this table (validated, linked to villages.id)
-        df = survey_table(VILLAGE_FILE, SURVEY_FILE, TABLE_NAME)
-
-        # Store data in the database
-        df.to_sql(TABLE_NAME, engine, if_exists='append', index=False)
-        print(f"Data from {SURVEY_FILE} has been successfully inserted into {TABLE_NAME}.")
-
-    except Exception as e:
-        print("An error occurred:", e)
-        sys.exit(1)
-
+from db_connection import WASTE_FILE  # noqa: E402
+from survey_csv import load_normalized_table  # noqa: E402
 
 if __name__ == "__main__":
-    load_survey_to_db()
+    load_normalized_table(
+        WASTE_FILE,
+        "waste_management",
+        int_cols=("year",),
+        float_cols=("waste_monthly_kg", "waste_rate_kg_person_day"),
+        bool_cols=("is_estimate",),
+    )

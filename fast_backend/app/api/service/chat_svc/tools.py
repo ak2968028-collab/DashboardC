@@ -21,6 +21,9 @@ from app.api.service.geoserver_svc.geoserver import RASTER_WORKSPACE
 from app.api.service.village_svc import village_svc
 from app.conf.settings import settings
 from app.database.crud.village.async_crud import Village_crud
+from app.database.models import DEFAULT_YEAR
+
+VALID_YEARS = (2024, 2025, 2026)
 
 # metric key -> (column, label, unit, colour ramp)
 METRICS: dict[str, tuple[str, str, str, str]] = {
@@ -29,10 +32,14 @@ METRICS: dict[str, tuple[str, str, str, str]] = {
     "energy_emissions": ("energy_total_co2e_t_yr", "Energy emissions", "t CO2e/yr", "oranges"),
     "lpg_emissions": ("lpg_co2e_t_yr", "LPG emissions", "t CO2e/yr", "oranges"),
     "firewood_emissions": ("firewood_co2e_t_yr", "Firewood emissions", "t CO2e/yr", "oranges"),
-    "electricity_emissions": ("electricity_co2e_t_yr", "Electricity emissions", "t CO2e/yr", "blues"),
+    "electricity_emissions": ("electricity_co2e_t_yr", "Electricity emissions (0.820)", "t CO2e/yr", "blues"),
+    "electricity_cea727_emissions": ("electricity_cea727_co2e_t_yr", "Electricity emissions (CEA 0.727)", "t CO2e/yr", "blues"),
     "transport_emissions": ("transport_co2e_t_yr", "Transport emissions", "t CO2e/yr", "purples"),
     "waste_emissions": ("waste_co2e_t_yr", "Solid waste emissions", "t CO2e/yr", "browns"),
     "livestock_emissions": ("livestock_co2e_t_yr", "Livestock emissions", "t CO2e/yr", "browns"),
+    "cattle_emissions": ("cattle_co2e_t_yr", "Cattle emissions", "t CO2e/yr", "browns"),
+    "buffalo_emissions": ("buffalo_co2e_t_yr", "Buffalo emissions", "t CO2e/yr", "browns"),
+    "goat_sheep_emissions": ("goat_sheep_co2e_t_yr", "Goat & sheep emissions", "t CO2e/yr", "browns"),
     "population": ("total_residents", "Population", "residents", "purples"),
     "households": ("total_households", "Households", "households", "purples"),
     "total_area": ("total_area_ha", "Total area", "ha", "greens"),
@@ -47,22 +54,28 @@ METRICS: dict[str, tuple[str, str, str, str]] = {
     "solid_waste": ("waste_monthly_kg", "Solid waste generated", "kg/month", "browns"),
     "livestock": ("total_livestock", "Livestock", "head", "browns"),
     "cows": ("cows_count", "Cows", "head", "browns"),
+    "buffaloes": ("buffalo_count", "Buffaloes", "head", "browns"),
+    "goats": ("goats_count", "Goats", "head", "browns"),
+    "sheep": ("sheep_count", "Sheep", "head", "browns"),
 }
 ALIASES = {
     "emissions": "total_emissions", "emission": "total_emissions", "carbon": "total_emissions", "co2": "total_emissions",
     "total": "total_emissions", "per_capita": "per_capita_emissions", "residents": "population",
     "energy": "energy_emissions", "transport": "transport_emissions", "waste": "waste_emissions",
     "electricity": "electricity_use", "lpg": "lpg_use", "firewood": "firewood_use", "petrol": "petrol_use",
-    "agriculture": "agricultural_area", "area": "total_area", "cattle": "cows",
+    "agriculture": "agricultural_area", "area": "total_area", "cattle": "cows", "buffalo": "buffaloes",
 }
-SECTORS = [("LPG", "lpg_co2e_t_yr"), ("Firewood", "firewood_co2e_t_yr"), ("Electricity", "electricity_co2e_t_yr"),
-           ("Transport", "transport_co2e_t_yr"), ("Waste", "waste_co2e_t_yr"), ("Livestock", "livestock_co2e_t_yr")]
+SECTORS = [
+    ("LPG", "lpg_co2e_t_yr"), ("Firewood", "firewood_co2e_t_yr"), ("Electricity", "electricity_co2e_t_yr"),
+    ("Transport", "transport_co2e_t_yr"), ("Waste", "waste_co2e_t_yr"),
+    ("Cattle", "cattle_co2e_t_yr"), ("Buffalo", "buffalo_co2e_t_yr"), ("Goat & Sheep", "goat_sheep_co2e_t_yr"),
+]
 ANIMATION_SOURCES = {name: (f"{name.lower()}_emissions", f"emission_{name.lower()}")
                      for name in ("LPG", "Firewood", "Electricity", "Transport", "Waste", "Livestock", "Total")}
-PROFILE_FIELDS = ["total_residents", "total_households", "total_area_ha", "agri_area_ha", "electricity_monthly_kwh",
+PROFILE_FIELDS = ["year", "total_residents", "total_households", "total_area_ha", "agri_area_ha", "electricity_monthly_kwh",
                   "lpg_monthly_kg", "firewood_monthly_kg", "petrol_monthly_litres", "waste_monthly_kg",
-                  "cows_count", "goats_count", "sheep_count", "total_co2e_t_yr", "per_capita_co2e_kg_yr",
-                  *[c for _, c in SECTORS]]
+                  "cows_count", "buffalo_count", "goats_count", "sheep_count", "total_co2e_t_yr",
+                  "per_capita_co2e_kg_yr", *[c for _, c in SECTORS]]
 
 
 def raster_catalog() -> dict[str, dict]:
@@ -111,12 +124,20 @@ def _as_list(value) -> list[str]:
     return [str(v).strip() for v in value if str(v).strip()]
 
 
+def _norm_year(year: Any) -> int:
+    try:
+        y = int(year)
+        return y if y in VALID_YEARS else DEFAULT_YEAR
+    except (TypeError, ValueError):
+        return DEFAULT_YEAR
+
+
 class Toolbox:
     """Executes tool calls against the dashboard database for one chat request."""
 
     def __init__(self, db: AsyncSession, area: tuple[dict, object] | None = None):
         self.db = db
-        self._villages: list[dict] | None = None
+        self._villages_by_year: dict[int, list[dict]] = {}
         # Vector area the user uploaded in the chat: (metadata, WGS84 shapely geometry), see area.py.
         self.area = area
         # Temporary GeoServer layers published while answering; deleted by cleanup_temp() once delivered.
@@ -144,14 +165,15 @@ class Toolbox:
             except Exception:
                 pass  # cleanup_stale() removes it later
 
-    async def villages(self) -> list[dict]:
-        if self._villages is None:
-            self._villages = await Village_crud(self.db).get_records()
-        return self._villages
+    async def villages(self, year: int = DEFAULT_YEAR) -> list[dict]:
+        y = _norm_year(year)
+        if y not in self._villages_by_year:
+            self._villages_by_year[y] = await Village_crud(self.db).get_records(year=y)
+        return self._villages_by_year[y]
 
-    async def _resolve(self, names: list[str]) -> tuple[list[dict], list[str]]:
+    async def _resolve(self, names: list[str], year: int = DEFAULT_YEAR) -> tuple[list[dict], list[str]]:
         """Villages by census code or (fuzzy) name; returns (found, not found)."""
-        vs = await self.villages()
+        vs = await self.villages(year)
         by_code = {v["village_code"]: v for v in vs}
         by_name: dict[str, dict] = {}
         for v in vs:
@@ -191,18 +213,20 @@ class Toolbox:
 
     # ---------- tools ----------
 
-    async def get_village_profile(self, villages=None, **_) -> tuple[dict, list[dict]]:
-        found, missing = await self._resolve(_as_list(villages)[:5])
+    async def get_village_profile(self, villages=None, year=DEFAULT_YEAR, **_) -> tuple[dict, list[dict]]:
+        y = _norm_year(year)
+        found, missing = await self._resolve(_as_list(villages)[:5], year=y)
         if not found:
             hint = await self.find_villages(_as_list(villages)[0] if _as_list(villages) else "")
             return {"error": f"No village matched {missing}.", "suggestions": hint[0].get("matches")}, []
-        result = {"villages": [{"name": v["village_name"], "code": v["village_code"], "block": v["block_name"],
+        result = {"year": y,
+                  "villages": [{"name": v["village_name"], "code": v["village_code"], "block": v["block_name"],
                                 **{k: _r(v.get(k)) for k in PROFILE_FIELDS}} for v in found],
-                  "units": "emissions in t CO2e/yr, per capita in kg CO2e/yr, areas in ha, use per month"}
+                  "units": "emissions in t CO2e/yr, per capita in kg CO2e/yr, areas in ha, use per month (2026 LPG=10 mo)"}
         if missing:
             result["not_found"] = missing
         codes = [v["village_code"] for v in found]
-        visuals = [self._map("total_emissions", await self.villages(), "Selected villages – total emissions",
+        visuals = [self._map("total_emissions", await self.villages(y), f"Selected villages – total emissions ({y})",
                              highlight=codes, focus=codes)]
         if len(found) == 1:
             v = found[0]
@@ -231,11 +255,12 @@ class Toolbox:
             ([self._map("total_emissions", vs, f"Villages matching “{name}”", highlight=[v["village_code"] for v in hits],
                         focus=[v["village_code"] for v in hits])] if hits else [])
 
-    async def rank_villages(self, metric="total_emissions", order="highest", limit=10, block=None, **_):
+    async def rank_villages(self, metric="total_emissions", order="highest", limit=10, block=None, year=DEFAULT_YEAR, **_):
+        y = _norm_year(year)
         key = _metric(metric)
         col, label, unit, _ramp = METRICS[key]
         blk = await self._block(block)
-        pool = [v for v in await self.villages() if (not blk or v["block_name"] == blk) and v.get(col) is not None]
+        pool = [v for v in await self.villages(y) if (not blk or v["block_name"] == blk) and v.get(col) is not None]
         lowest = str(order).lower().startswith(("low", "asc", "min", "least", "small", "bottom"))
         pool.sort(key=lambda v: float(v[col]), reverse=not lowest)
         n = max(1, min(int(limit or 10), 25))
@@ -243,7 +268,7 @@ class Toolbox:
         rows = [{"rank": i + 1, "name": v["village_name"], "code": v["village_code"], "block": v["block_name"],
                  "value": _r(v[col], 2)} for i, v in enumerate(top)]
         scope = blk or "Varanasi district"
-        title = f"{'Lowest' if lowest else 'Highest'} {n} villages by {label} – {scope}"
+        title = f"{'Lowest' if lowest else 'Highest'} {n} villages by {label} ({y}) – {scope}"
         visuals = [
             self._map(key, pool, title, highlight=[v["village_code"] for v in top], focus=[v["village_code"] for v in top]),
             {"kind": "chart", "chart": "bar", "title": f"{title} ({unit})", "category": "name", "horizontal": True,
@@ -253,37 +278,39 @@ class Toolbox:
                 {"key": "block", "label": "Block"}, {"key": "value", "label": f"{label} ({unit})", "numeric": True}],
              "rows": rows},
         ]
-        return {"metric": label, "unit": unit, "scope": scope, "villages_ranked": len(pool), "top": rows[:10]}, visuals
+        return {"year": y, "metric": label, "unit": unit, "scope": scope, "villages_ranked": len(pool), "top": rows[:10]}, visuals
 
-    async def map_metric(self, metric="total_emissions", block=None, **_):
+    async def map_metric(self, metric="total_emissions", block=None, year=DEFAULT_YEAR, **_):
+        y = _norm_year(year)
         key = _metric(metric)
         col, label, unit, _ramp = METRICS[key]
         blk = await self._block(block)
-        pool = [v for v in await self.villages() if not blk or v["block_name"] == blk]
-        vals = sorted((float(v.get(col) or 0), v["village_name"]) for v in pool)
+        pool = [v for v in await self.villages(y) if not blk or v["block_name"] == blk]
+        vals = sorted((float(v[col]), v["village_name"]) for v in pool if v.get(col) is not None)
         if not vals:
-            return {"error": "No villages in that area"}, []
+            return {"error": "No villages with data in that area"}, []
         total = sum(x for x, _ in vals)
-        result = {"metric": label, "unit": unit, "scope": blk or "Varanasi district", "villages": len(vals),
+        result = {"year": y, "metric": label, "unit": unit, "scope": blk or "Varanasi district", "villages": len(vals),
                   "min": _r(vals[0][0]), "max": _r(vals[-1][0]), "mean": _r(total / len(vals)), "sum": _r(total),
                   "highest": [n for _, n in vals[-3:][::-1]], "lowest": [n for _, n in vals[:3]]}
         focus = [v["village_code"] for v in pool] if blk else []
-        return result, [self._map(key, pool, f"{label} ({unit}) – {result['scope']}", focus=focus)]
+        return result, [self._map(key, pool, f"{label} ({unit}, {y}) – {result['scope']}", focus=focus)]
 
-    async def district_overview(self, **_):
-        s = await village_svc.get_summary(self.db)
+    async def district_overview(self, year=DEFAULT_YEAR, **_):
+        y = _norm_year(year)
+        s = await village_svc.get_summary(self.db, year=y)
         blocks = s.get("block_emissions") or []
         sectors = s.get("sector_emissions") or []
         totals = {k: v for k, v in s.items() if k not in ("block_emissions", "sector_emissions")}
-        result = {"totals": {k: _r(v) for k, v in totals.items()},
+        result = {"year": y, "totals": {k: _r(v) for k, v in totals.items()},
                   "blocks": [{"block": b["block_name"], "t_co2e_yr": _r(b["total_co2e_t_yr"])} for b in blocks],
                   "sectors": [{"sector": x["sector"], "t_co2e_yr": _r(x["co2e_t_yr"])} for x in sectors]}
         visuals = [
-            self._map("total_emissions", await self.villages(), "Varanasi district – total emissions by village"),
-            {"kind": "chart", "chart": "bar", "title": "Emissions by block (t CO2e/yr)", "category": "name",
+            self._map("total_emissions", await self.villages(y), f"Varanasi district ({y}) – total emissions by village"),
+            {"kind": "chart", "chart": "bar", "title": f"Emissions by block ({y}, t CO2e/yr)", "category": "name",
              "series": [{"key": "value", "name": "t CO2e/yr"}],
              "data": [{"name": b["block"], "value": b["t_co2e_yr"]} for b in result["blocks"]]},
-            {"kind": "chart", "chart": "donut", "title": "Emissions by sector (t CO2e/yr)",
+            {"kind": "chart", "chart": "donut", "title": f"Emissions by sector ({y}, t CO2e/yr)",
              "data": [{"name": x["sector"], "value": x["t_co2e_yr"]} for x in result["sectors"] if x["t_co2e_yr"]]},
         ]
         return result, visuals
@@ -627,11 +654,13 @@ def tool_specs(has_area: bool = False) -> list[dict]:
 
     block = {"type": "string", "description": "Optional block name to limit to, e.g. 'Pindra'. Omit for the whole district."}
     metric = {"type": "string", "enum": METRIC_ENUM, "description": "Indicator to use."}
+    year_prop = {"type": "integer", "enum": [2024, 2025, 2026], "description": "Optional inventory year (default 2025)."}
     return [
         spec("get_village_profile",
-             "Full data (population, land, energy, waste, livestock, emissions by source) for one to five villages, "
+             "Full data (population, land, energy, waste, livestock incl. buffalo, emissions by source) for one to five villages, "
              "shown on the map. Use for questions about specific villages or comparing villages.",
-             {"villages": {"type": "array", "items": {"type": "string"}, "description": "Village names or census codes"}},
+             {"villages": {"type": "array", "items": {"type": "string"}, "description": "Village names or census codes"},
+              "year": year_prop},
              ["villages"]),
         spec("find_villages", "Search village names (spelling help) and show them on the map.",
              {"name": {"type": "string", "description": "Full or partial village name"}, "block": block}, ["name"]),
@@ -639,13 +668,15 @@ def tool_specs(has_area: bool = False) -> list[dict]:
              "Top or bottom villages by an indicator, highlighted on a map with a chart. Use for 'which village has the "
              "most/least ...', 'top 10 ...'.",
              {"metric": metric, "order": {"type": "string", "enum": ["highest", "lowest"]},
-              "limit": {"type": "integer", "description": "How many villages (default 10, max 25)"}, "block": block},
+              "limit": {"type": "integer", "description": "How many villages (default 10, max 25)"},
+              "block": block, "year": year_prop},
              ["metric"]),
         spec("map_metric",
              "Colour every village on the map by an indicator (choropleth) and return min/max/mean. Use for 'show/map ...'.",
-             {"metric": metric, "block": block}, ["metric"]),
+             {"metric": metric, "block": block, "year": year_prop}, ["metric"]),
         spec("district_overview",
-             "Varanasi district totals: villages, population, total and per capita emissions, emissions by block and by sector."),
+             "Varanasi district totals: villages, population, total and per capita emissions, emissions by block and by sector.",
+             {"year": year_prop}),
         spec("show_raster",
              "Display a raster on the map (emission density rasters in t CO2e/ha/yr, land use LULC, population, "
              "groundwater suitability ...). Emission rasters are calculated for this request and temporarily published "

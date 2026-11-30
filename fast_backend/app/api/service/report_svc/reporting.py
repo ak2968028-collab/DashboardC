@@ -1,4 +1,4 @@
-﻿# ====================================================================
+# ====================================================================
 # app/api/service/report_svc/reporting.py
 # Village PDF reports (ReportLab):
 #   basic    - public summary: purpose, profile, location maps, carbon footprint
@@ -34,7 +34,9 @@ SECTORS = [
     ("Electricity Energy", "electricity_co2e_t_yr", "Grid electricity used", "electricity_monthly_kwh", "kWh/month", "electricity", "kg CO2/kWh"),
     ("Transport (Petrol)", "transport_co2e_t_yr", "Petrol for two-wheelers", "petrol_monthly_litres", "L/month", "petrol", "kg CO2e/L"),
     ("Solid Waste", "waste_co2e_t_yr", "Solid waste generated", "waste_monthly_kg", "kg/month", "waste", "kg CO2e/kg"),
-    ("Livestock Enteric", "livestock_co2e_t_yr", "Cattle, goats & sheep", "total_livestock", "head", None, "kg CO2e/head/yr"),
+    ("Cattle Enteric", "cattle_co2e_t_yr", "Dairy cattle / cows", "cows_count", "head", "cow", "kg CO2e/head/yr"),
+    ("Buffalo Enteric", "buffalo_co2e_t_yr", "Buffaloes (Indian Riverine/Swamp)", "buffalo_count", "head", "buffalo", "kg CO2e/head/yr"),
+    ("Goat & Sheep Enteric", "goat_sheep_co2e_t_yr", "Goats & sheep", "total_livestock", "head", None, "kg CO2e/head/yr"),
 ]
 
 # What a village can do about each source (shown for its largest sources in the advanced report).
@@ -49,8 +51,11 @@ ACTIONS = {
                           "two-wheelers / e-rickshaws for local travel.",
     "Solid Waste": "Segregate waste at source, compost or vermicompost wet waste and recycle dry waste through the "
                    "Swachh Bharat Mission (Grameen) village solid-waste system, instead of open dumping or burning.",
-    "Livestock Enteric": "Balanced feeding with mineral mixture and green fodder, fewer but more productive animals, and "
-                         "converting dung to biogas and slurry manure (GOBARdhan).",
+    "Cattle Enteric": "Balanced feeding with mineral mixture and green fodder, improved dairy productivity, and "
+                      "converting cattle dung to biogas and slurry manure (GOBARdhan).",
+    "Buffalo Enteric": "Balanced ration feeding, green fodder silage, and anaerobic biogas digesters for buffalo dung "
+                       "to cut enteric and manure methane.",
+    "Goat & Sheep Enteric": "Improved small-ruminant nutrition, health care, and rotational grazing to lower enteric methane intensity.",
 }
 
 DATA_STATUS = {
@@ -184,7 +189,7 @@ def _footprint(v, bench, level):
         + [["Total", fmt(total, 2), "100%"]],
         [120, 70, 50], total_rows=1,
     )
-    side = Table([[table, sector_pie(rows, CONTENT_WIDTH - 250, 140)]], colWidths=[250, CONTENT_WIDTH - 250])
+    side = Table([[table, sector_pie(rows, CONTENT_WIDTH - 250, 160)]], colWidths=[250, CONTENT_WIDTH - 250])
     side.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
     return [KeepTogether([
         P("Carbon footprint" if level == BASIC else "3. Emissions by source", "h1"),
@@ -263,6 +268,7 @@ def _inventory(v):
                    ("fallow", "fallow_land_ha")]
     per_hh = lambda x: fmt(x / hh, 1) if hh else "—"  # noqa: E731
     w = CONTENT_WIDTH
+    lpg_mo = v.get("lpg_months_covered") or 12
     return [
         P("2. Village inventory (survey data)", "h1"),
         P("<i>Purpose:</i> the complete set of activity data behind the emission estimates. Check these figures first: "
@@ -291,8 +297,8 @@ def _inventory(v):
         P("Energy, transport, waste & livestock", "h2"),
         data_table([
             ["Activity", "Survey value", "Per year", "Per household / yr"],
-            ["LPG", f"{fmt(v.get('lpg_monthly_kg'), 1)} kg/month", f"{fmt((v.get('lpg_monthly_kg') or 0) * 12)} kg",
-             f"{per_hh((v.get('lpg_monthly_kg') or 0) * 12)} kg"],
+            ["LPG", f"{fmt(v.get('lpg_monthly_kg'), 1)} kg/month ({lpg_mo} mo)", f"{fmt((v.get('lpg_monthly_kg') or 0) * lpg_mo)} kg",
+             f"{per_hh((v.get('lpg_monthly_kg') or 0) * lpg_mo)} kg"],
             ["Firewood / biomass", f"{fmt(v.get('firewood_monthly_kg'), 1)} kg/month",
              f"{fmt((v.get('firewood_monthly_kg') or 0) * 12)} kg", f"{per_hh((v.get('firewood_monthly_kg') or 0) * 12)} kg"],
             ["Grid electricity", f"{fmt(v.get('electricity_monthly_kwh'), 1)} kWh/month",
@@ -302,24 +308,29 @@ def _inventory(v):
              f"{fmt((v.get('petrol_monthly_litres') or 0) * 12)} L", f"{per_hh((v.get('petrol_monthly_litres') or 0) * 12)} L"],
             ["Solid waste", f"{fmt(v.get('waste_monthly_kg'), 1)} kg/month", f"{fmt((v.get('waste_monthly_kg') or 0) * 12)} kg",
              f"{per_hh((v.get('waste_monthly_kg') or 0) * 12)} kg"],
-            ["Livestock", f"{fmt(v.get('cows_count'))} cattle, {fmt(v.get('goats_count'))} goats, {fmt(v.get('sheep_count'))} sheep",
+            ["Livestock", f"{fmt(v.get('cows_count'))} cattle, {fmt(v.get('buffalo_count'))} buffalo, {fmt(v.get('goats_count'))} goats, {fmt(v.get('sheep_count'))} sheep",
              f"{fmt(v.get('total_livestock'))} head", f"{per_hh(v.get('total_livestock') or 0)} head"],
         ], [w * 0.22, w * 0.36, w * 0.2, w * 0.22]),
     ]
 
 
 def _emission_detail(v, factors):
+    lpg_mo = v.get("lpg_months_covered") or 12
     rows = [["Source", "Activity (per year)", "Emission factor", "t CO<sub>2</sub>e / yr"]]
     for name, key, label, activity_key, unit, factor_key, factor_unit in SECTORS:
-        if factor_key:
-            activity = (v.get(activity_key) or 0) * 12
+        if factor_key in ("cow", "buffalo"):
+            rows.append([name, f"{label}: {fmt(v.get(activity_key))} head",
+                         f"{factors.get(factor_key, 1596.0 if factor_key == 'buffalo' else 980.0):g} {factor_unit}",
+                         fmt(v.get(key), 2)])
+        elif factor_key:
+            months = lpg_mo if factor_key == "lpg" else 12
+            activity = (v.get(activity_key) or 0) * months
             yearly_unit = unit.replace("/month", "")
             rows.append([name, f"{label}: {fmt(activity)} {yearly_unit}", f"{factors[factor_key]:g} {factor_unit}",
                          fmt(v.get(key), 2)])
         else:
-            rows.append([name, f"{fmt(v.get('cows_count'))} cattle, {fmt(v.get('goats_count'))} goats, "
-                               f"{fmt(v.get('sheep_count'))} sheep",
-                         f"{factors['cow']:g} / {factors['goat']:g} / {factors['sheep']:g} {factor_unit}", fmt(v.get(key), 2)])
+            rows.append([name, f"{fmt(v.get('goats_count'))} goats, {fmt(v.get('sheep_count'))} sheep",
+                         f"{factors.get('goat', 145.6):g} / {factors.get('sheep', 145.6):g} {factor_unit}", fmt(v.get(key), 2)])
     rows.append(["Total", "", "", fmt(v.get("total_co2e_t_yr"), 2)])
     w = CONTENT_WIDTH
     return [
@@ -352,8 +363,8 @@ def _benchmark(v, bench):
     w = CONTENT_WIDTH
     table = data_table(
         [["kg CO<sub>2</sub>e per person / yr", "This village", f"{v.get('block_name')} block", "District"]]
-        + [[n, fmt(village_pc[n]), fmt(block[n]), fmt(district[n])] for n in names]
-        + [["Total", fmt(v.get("per_capita_co2e_kg_yr")), fmt(block["total"]), fmt(district["total"])]],
+        + [[n, fmt(village_pc[n]), fmt(block.get(n) or 0), fmt(district.get(n) or 0)] for n in names]
+        + [["Total", fmt(v.get("per_capita_co2e_kg_yr")), fmt(block.get("total") or 0), fmt(district.get("total") or 0)]],
         [w * 0.37, w * 0.21, w * 0.21, w * 0.21], total_rows=1,
     )
     parts = [
@@ -363,8 +374,9 @@ def _benchmark(v, bench):
           "more). Sources where the village is well above the block show where it differs from its neighbours.", "small"),
         table,
         Spacer(1, 6),
-        comparison_bars([(n.replace(" Energy", "").replace(" (Petrol)", ""), [village_pc[n], block[n], district[n]])
-                         for n in names], w, 210, ["This village", f"{v.get('block_name')} block", "District"]),
+        comparison_bars([(n.replace(" Energy", "").replace(" Enteric", "").replace(" (Petrol)", ""),
+                          [village_pc[n], float(block.get(n) or 0), float(district.get(n) or 0)])
+                         for n in names], w, 220, ["This village", f"{v.get('block_name')} block", "District"]),
     ]
     if rank:
         parts.append(P(f"Rank by emissions per person: <b>{rank['per_capita_rank']:,} of {rank['villages']:,}</b> in the "
@@ -689,8 +701,8 @@ def _data_needs():
         P("13. Data that would make this report more accurate", "h1"),
         P("<i>Purpose:</i> lists what is estimated today and the data that would replace the estimates in the next edition.", "small"),
         *bullets([
-            "<b>Missing emission sources:</b> dung cakes, crop-residue burning, diesel pumps and tractors, fertiliser use "
-            "and buffalo numbers are not yet surveyed, so the total is likely an underestimate.",
+            "<b>Missing emission sources:</b> dung cakes, crop-residue burning, diesel pumps and tractors, and fertiliser use "
+            "are not yet surveyed, so sectoral totals represent covered inventory sources only.",
             "<b>Building footprints and heights</b> (e.g. Google Open Buildings) to replace the house markers in the 3D view "
             "and place household emissions on real buildings.",
             "<b>Land cover for the whole district and a 30 m elevation model</b> (Copernicus or CartoDEM) — the current "

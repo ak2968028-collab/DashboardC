@@ -10,6 +10,7 @@ export interface Village {
   state: string;
   latitude: number | null;
   longitude: number | null;
+  year?: number | null;
   total_residents: number | null;
   total_households: number | null;
   total_area_ha: number | null;
@@ -17,39 +18,113 @@ export interface Village {
   agri_area_ha: number | null;
   total_water_area_ha: number | null;
   lpg_monthly_kg: number | null;
+  lpg_months_covered?: number | null;
+  lpg_is_partial_year?: boolean | null;
   firewood_monthly_kg: number | null;
+  firewood_low_kg?: number | null;
+  firewood_high_kg?: number | null;
   electricity_monthly_kwh: number | null;
+  electricity_kwh_low?: number | null;
+  electricity_kwh_high?: number | null;
   waste_monthly_kg: number | null;
   motorbikes_count: number | null;
   petrol_monthly_litres: number | null;
+  estimate_status?: string | null;
   cows_count: number | null;
+  buffalo_count: number | null;
   goats_count: number | null;
   sheep_count: number | null;
   total_livestock: number | null;
   lpg_co2e_t_yr: number | null;
   firewood_co2e_t_yr: number | null;
   electricity_co2e_t_yr: number | null;
+  electricity_cea727_co2e_t_yr: number | null;
   energy_total_co2e_t_yr: number | null;
   transport_co2e_t_yr: number | null;
   waste_co2e_t_yr: number | null;
+  cattle_co2e_t_yr: number | null;
+  buffalo_co2e_t_yr: number | null;
+  goat_sheep_co2e_t_yr: number | null;
   livestock_co2e_t_yr: number | null;
   total_co2e_t_yr: number | null;
   per_capita_co2e_kg_yr: number | null;
 }
 
+export interface YearlyHistoryRow {
+  year: number;
+  total_residents: number | null;
+  total_households: number | null;
+  lpg_monthly_kg: number | null;
+  lpg_months_covered?: number | null;
+  firewood_monthly_kg: number | null;
+  electricity_monthly_kwh: number | null;
+  waste_monthly_kg: number | null;
+  motorbikes_count: number | null;
+  petrol_monthly_litres: number | null;
+  cows_count: number | null;
+  buffalo_count: number | null;
+  goats_count: number | null;
+  sheep_count: number | null;
+  lpg_co2e_t_yr: number | null;
+  firewood_co2e_t_yr: number | null;
+  electricity_co2e_t_yr: number | null;
+  electricity_cea727_co2e_t_yr: number | null;
+  energy_total_co2e_t_yr: number | null;
+  transport_co2e_t_yr: number | null;
+  waste_co2e_t_yr: number | null;
+  cattle_co2e_t_yr: number | null;
+  buffalo_co2e_t_yr: number | null;
+  goat_sheep_co2e_t_yr: number | null;
+  livestock_co2e_t_yr: number | null;
+  total_co2e_t_yr: number | null;
+  per_capita_co2e_kg_yr: number | null;
+}
+
+export interface LpgMonthly2026 {
+  village_id: number;
+  jan_kg: number | null;
+  feb_kg: number | null;
+  mar_kg: number | null;
+  apr_kg: number | null;
+  may_kg: number | null;
+  jun_kg: number | null;
+  jul_kg: number | null;
+  aug_kg: number | null;
+  sep_kg: number | null;
+  oct_kg: number | null;
+  total_jan_oct_kg: number | null;
+  total_co2e_t_yr: number | null;
+}
+
 export interface VillageDetails extends Village {
   total_male: number | null;
   total_female: number | null;
+  demographics_is_estimate?: boolean | null;
   forest_area_ha: number | null;
   barren_area_ha: number | null;
   culturable_waste_ha: number | null;
   fallow_land_ha: number | null;
   remaining_area_ha: number | null;
+  is_town?: boolean | null;
+  flag_area_mismatch?: boolean | null;
+  area_data_level?: string | null;
   pond_area_ha: number | null;
   river_area_ha: number | null;
   canal_area_ha: number | null;
+  stream_drain_area_ha?: number | null;
+  osm_len_km_canal?: number | null;
+  wbc_water_bodies_count?: number | null;
   well_irrig_area_ha: number | null;
+  tank_irrig_area_ha?: number | null;
+  other_irrig_area_ha?: number | null;
+  total_irrig_area_ha?: number | null;
+  mi6_net_irrig_area_ha?: number | null;
   other_water_ha: number | null;
+  water_confidence?: string | null;
+  pond_area_source?: string | null;
+  flag_water_gt_census?: boolean | null;
+  yearly_history?: YearlyHistoryRow[];
+  lpg_monthly_2026?: LpgMonthly2026 | null;
 }
 
 type Point = [number, number];
@@ -130,7 +205,7 @@ export interface VillageScene {
 }
 
 export type NumericKey = {
-  [K in keyof Village]: Village[K] extends number | null ? K : never;
+  [K in keyof Village]-?: NonNullable<Village[K]> extends number ? K : never;
 }[keyof Village];
 
 export interface Summary {

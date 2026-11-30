@@ -21,8 +21,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import CarbonLabScene, { SOURCE_COLORS, type Emissions, type SourceKey } from "@/components/CarbonLabScene";
+import { useDashboard } from "@/components/DashboardContext";
 import MitigationPanel, { DEFAULT_MITIGATION, type MitigationState } from "@/components/MitigationPanel";
-import { CarbonLoader, MetricCard } from "@/components/ui";
+import { CarbonLoader, InfoTag, MetricCard } from "@/components/ui";
 import {
   useCensusVillages,
   useDistrictCensusVillages,
@@ -39,11 +40,12 @@ import type { NumericKey, Village, VillageDetails } from "@/lib/types";
 
 // Mirrors fast_backend carbon.py: DEFAULT_FACTORS, overridden by the emission factor table when it matches.
 const DEFAULT_FACTORS: Record<SourceKey, number> = {
-  lpg: 2.984, firewood: 1.747, electricity: 0.82, petrol: 2.31, waste: 0.45, cow: 980, goat: 145.6, sheep: 145.6,
+  lpg: 2.984, firewood: 1.747, electricity: 0.82, petrol: 2.31, waste: 0.45,
+  cow: 980, buffalo: 1596, goat: 145.6, sheep: 145.6,
 };
 const ACTIVITY_KEYS: [string, SourceKey][] = [
   ["lpg", "lpg"], ["firewood", "firewood"], ["electricity", "electricity"], ["fuel", "petrol"], ["petrol", "petrol"],
-  ["waste", "waste"], ["cattle", "cow"], ["cow", "cow"], ["goat", "goat"], ["sheep", "sheep"],
+  ["waste", "waste"], ["buffalo", "buffalo"], ["cattle", "cow"], ["cow", "cow"], ["goat", "goat"], ["sheep", "sheep"],
 ];
 // A mature tree absorbs roughly 22 kg CO2 a year.
 const TREE_KG_YR = 22;
@@ -60,47 +62,53 @@ interface Source {
   minMax: number;
   gases: string;
   effect: string;
+  infoSlug: string;
 }
 
 const SOURCES: Source[] = [
   {
     key: "lpg", label: "LPG Cooking", icon: Flame, field: "lpg_monthly_kg", unit: "kg/month", monthly: true,
-    factorUnit: "kg CO₂e/kg", minMax: 600, gases: "CO₂",
+    factorUnit: "kg CO₂e/kg", minMax: 600, gases: "CO₂", infoSlug: "lpg",
     effect: "Clean combustion in household stoves. Releases CO₂ from each house chimney, but far less smoke than wood.",
   },
   {
     key: "firewood", label: "Firewood (Chulha)", icon: Flame, field: "firewood_monthly_kg", unit: "kg/month", monthly: true,
-    factorUnit: "kg CO₂e/kg", minMax: 3000, gases: "CO₂ · CH₄ · N₂O · black carbon",
+    factorUnit: "kg CO₂e/kg", minMax: 3000, gases: "CO₂ · CH₄ · N₂O · black carbon", infoSlug: "firewood",
     effect: "Incomplete burning in open chulhas sends thick smoke out of homes. It adds CO₂, methane and soot and harms indoor air for women and children.",
   },
   {
     key: "electricity", label: "Grid Electricity", icon: Zap, img: "/icon/electric-tower.png", field: "electricity_monthly_kwh", unit: "kWh/month", monthly: true,
-    factorUnit: "kg CO₂/kWh", minMax: 8000, gases: "CO₂ (off-site, coal power)",
+    factorUnit: "kg CO₂/kWh", minMax: 8000, gases: "CO₂ (off-site, coal power)", infoSlug: "electricity",
     effect: "Each unit used in the village is generated far away at a mostly coal-fired plant. The emissions come out of the plant's stack and travel down the power line.",
   },
   {
     key: "petrol", label: "Motorbike Petrol", icon: Bike, img: "/icon/motorbike.png", field: "petrol_monthly_litres", unit: "litres/month", monthly: true,
-    factorUnit: "kg CO₂e/litre", minMax: 800, gases: "CO₂ · NOₓ",
+    factorUnit: "kg CO₂e/litre", minMax: 800, gases: "CO₂ · NOₓ", infoSlug: "transport",
     effect: "Two-wheelers on village roads burn petrol. More litres means more bikes on the road and more exhaust at ground level.",
   },
   {
     key: "waste", label: "Solid Waste", icon: Trash2, field: "waste_monthly_kg", unit: "kg/month", monthly: true,
-    factorUnit: "kg CO₂e/kg", minMax: 3000, gases: "CH₄ (methane)",
+    factorUnit: "kg CO₂e/kg", minMax: 3000, gases: "CH₄ (methane)", infoSlug: "solid_waste",
     effect: "Mixed waste rotting in open dumps decomposes without oxygen and bubbles out methane, a gas about 28× stronger than CO₂.",
   },
   {
     key: "cow", label: "Cattle", icon: Beef, img: "/icon/cow.png", field: "cows_count", unit: "head", monthly: false,
-    factorUnit: "kg CO₂e/head/yr", minMax: 60, gases: "CH₄ · N₂O",
+    factorUnit: "kg CO₂e/head/yr", minMax: 60, gases: "CH₄ · N₂O", infoSlug: "cattle_buffalo",
     effect: "Cattle digestion (enteric fermentation) and manure release methane and nitrous oxide. Each animal emits about a tonne of CO₂e every year.",
   },
   {
+    key: "buffalo", label: "Buffalo", icon: Beef, img: "/icon/cow.png", field: "buffalo_count", unit: "head", monthly: false,
+    factorUnit: "kg CO₂e/head/yr", minMax: 60, gases: "CH₄ · N₂O", infoSlug: "cattle_buffalo",
+    effect: "Indian riverine/swamp buffaloes emit 1,596 kg CO₂e/head/yr (IPCC 2006 Vol 4: 55 enteric + 2 manure kg CH₄ × GWP 28).",
+  },
+  {
     key: "goat", label: "Goats", icon: Beef, img: "/icon/goat.png", field: "goats_count", unit: "head", monthly: false,
-    factorUnit: "kg CO₂e/head/yr", minMax: 60, gases: "CH₄",
+    factorUnit: "kg CO₂e/head/yr", minMax: 60, gases: "CH₄", infoSlug: "goats",
     effect: "Small ruminants also produce methane while digesting, but much less per head than cattle.",
   },
   {
     key: "sheep", label: "Sheep", icon: Beef, img: "/icon/sheep.png", field: "sheep_count", unit: "head", monthly: false,
-    factorUnit: "kg CO₂e/head/yr", minMax: 60, gases: "CH₄",
+    factorUnit: "kg CO₂e/head/yr", minMax: 60, gases: "CH₄", infoSlug: "sheep",
     effect: "Like goats, sheep emit enteric methane at roughly one-seventh of a cow's rate.",
   },
 ];
@@ -120,7 +128,8 @@ function SourceIcon({ source, size }: { source: Source; size: number }) {
   return <img className="lab-icon" src={encodeURI(source.img)} alt="" width={size} height={size} />;
 }
 
-const tonnes = (s: Source, value: number, factor: number) => (value * (s.monthly ? 12 : 1) * factor) / 1000;
+const tonnes = (s: Source, value: number, factor: number, lpgMonths = 12) =>
+  (value * (s.monthly ? (s.key === "lpg" ? lpgMonths : 12) : 1) * factor) / 1000;
 const roundTo = (v: number, step: number) => Math.round(v / step) * step;
 
 const DEFAULT_STATE = 9;
@@ -149,7 +158,8 @@ interface LabLocationProps {
 }
 
 export default function VisualizePage() {
-  const { data: rawVillages = [] } = useVillages();
+  const { year } = useDashboard();
+  const { data: rawVillages = [] } = useVillages(year);
   const allVillages = useMemo(
     () => [...rawVillages].sort((a, b) => a.village_name.localeCompare(b.village_name)),
     [rawVillages],
@@ -193,7 +203,7 @@ export default function VisualizePage() {
     return allVillages[0].village_code;
   }, [allVillages, surveyedInArea, selectedCode]);
 
-  const { data: fetchedVillage } = useVillage(activeCode);
+  const { data: fetchedVillage } = useVillage(activeCode, year);
   const lastVillageRef = useRef<VillageDetails | null>(null);
   if (fetchedVillage) lastVillageRef.current = fetchedVillage;
   const village = fetchedVillage ?? lastVillageRef.current;
@@ -252,6 +262,7 @@ function CarbonLab({
   onSelectVillage,
 }: LabLocationProps) {
 
+  const { year, setYear, availableYears } = useDashboard();
   const { data: factorRows } = useEmissionFactors();
   const { data: scene } = useVillageScene(village.village_code);
   const [useReal, setUseReal] = useState(true);
@@ -282,11 +293,17 @@ function CarbonLab({
     [village],
   );
   const [activity, setActivity] = useState<Activity>(baseActivity);
+  useEffect(() => {
+    setActivity(baseActivity);
+    setScenario(null);
+  }, [baseActivity]);
   const [focus, setFocus] = useState<SourceKey | null>("firewood");
   const [scenario, setScenario] = useState<string | null>(null);
   const [mitigation, setMitigation] = useState<MitigationState>(DEFAULT_MITIGATION);
 
-  const toEmissions = (a: Activity) => Object.fromEntries(SOURCES.map((s) => [s.key, tonnes(s, a[s.key], factors[s.key])])) as Emissions;
+  const lpgMonths = village.lpg_months_covered ?? (village.year === 2026 ? 10 : 12);
+  const toEmissions = (a: Activity) =>
+    Object.fromEntries(SOURCES.map((s) => [s.key, tonnes(s, a[s.key], factors[s.key], lpgMonths)])) as Emissions;
   const baseline = useMemo(() => toEmissions(baseActivity), [baseActivity, factors]);
   const emissions = useMemo(() => toEmissions(activity), [activity, factors]);
   const total = Object.values(emissions).reduce((a, b) => a + b, 0);
@@ -298,7 +315,7 @@ function CarbonLab({
   const biogasSavings = ((emissions.firewood || 0) * mitigation.biogasPct) / 100;
   const compostSavings = ((emissions.waste || 0) * mitigation.compostPct) / 100;
   const evSavings = ((emissions.petrol || 0) * mitigation.evPct) / 100;
-  const agriSavings = (((emissions.cow || 0) + (emissions.goat || 0) + (emissions.sheep || 0)) * 0.25 * mitigation.agriPct) / 100;
+  const agriSavings = (((emissions.cow || 0) + (emissions.buffalo || 0) + (emissions.goat || 0) + (emissions.sheep || 0)) * 0.25 * mitigation.agriPct) / 100;
   const totalAvoided = solarSavings + biogasSavings + compostSavings + evSavings + agriSavings;
   const totalPositiveOffset = totalAvoided + treeSequestered;
   const netEmissions = Math.max(0, total - totalPositiveOffset);
@@ -331,7 +348,7 @@ function CarbonLab({
           <div className="scalgo-brand-text">
             <span className="scalgo-brand-title">Carbon Lab 3D Workbench</span>
             <span className="scalgo-brand-sub">
-              {areaLabel || "Varanasi District"} · {village.village_name}
+              {areaLabel || "Varanasi District"} · {village.village_name} ({village.year ?? year})
             </span>
           </div>
         </div>
@@ -411,7 +428,10 @@ function CarbonLab({
           {leftOpen && (
             <div className="scalgo-panel-inner">
               <div className="scalgo-panel-title-bar">
-                <span>Location &amp; Parameters</span>
+                <span className="th-inner">
+                  <span>Location &amp; Parameters</span>
+                  <InfoTag slug="carbon_inventory" compact />
+                </span>
               </div>
 
               <div className="scalgo-panel-scroll">
@@ -460,6 +480,16 @@ function CarbonLab({
                             <option value="">All sub-districts</option>
                             {subdistricts.map((s) => (
                               <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="scalgo-field">
+                          <span>Inventory Year</span>
+                          <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                            {availableYears.map((y) => (
+                              <option key={y} value={y}>
+                                {y}{y === 2026 ? " (Jan–Oct LPG)" : y === 2025 ? " (Complete)" : ""}
+                              </option>
                             ))}
                           </select>
                         </label>
@@ -554,7 +584,10 @@ function CarbonLab({
                               onClick={() => setFocus(s.key)}
                             >
                               <div className="lab-param-top">
-                                <span className="lab-param-name"><SourceIcon source={s} size={17} /> {s.label}</span>
+                                <span className="lab-param-name th-inner">
+                                  <SourceIcon source={s} size={17} /> {s.label}
+                                  <InfoTag slug={s.infoSlug} compact />
+                                </span>
                                 <span className="lab-param-t">{fmt(e, 1)} t</span>
                               </div>
                               <input
@@ -627,24 +660,27 @@ function CarbonLab({
           </div>
 
           <div className="lab-metrics scalgo-lab-metrics">
-            <MetricCard label="Gross Emissions" color="#d32f2f" value={`${fmt(total, 1)} t`} sub="t CO₂e / year (baseline)" />
+            <MetricCard label="Gross Emissions" color="#d32f2f" value={`${fmt(total, 1)} t`} sub={`t CO₂e / yr (${village.year ?? 2025})`} infoSlug="carbon_inventory" />
             <MetricCard
               label="Mitigated & Absorbed"
               color="#2e7d32"
               value={`-${fmt(totalPositiveOffset, 1)} t`}
               sub={`${fmt(totalAvoided, 1)} t clean tech + ${fmt(treeSequestered, 1)} t trees`}
+              infoSlug="carbon_inventory"
             />
             <MetricCard
               label="Net Emissions"
               color={netEmissions <= 0.05 ? "#1b5e20" : netEmissions < total ? "#f57c00" : "#d32f2f"}
               value={`${fmt(netEmissions, 1)} t`}
               sub={netEmissions <= 0.05 ? "🎉 100% Net Zero achieved!" : "remaining unmitigated"}
+              infoSlug="carbon_inventory"
             />
             <MetricCard
               label="Trees to Absorb Remainder"
               color="#2e7d32"
               value={<><TreePine size={16} /> {fmt(Math.max(0, Math.ceil((netEmissions * 1000) / TREE_KG_YR)))}</>}
               sub={`at ~${TREE_KG_YR} kg CO₂ / tree / yr`}
+              infoSlug="carbon_inventory"
             />
           </div>
         </main>
@@ -694,12 +730,15 @@ function CarbonLab({
                   focused ? (
                     <div className="lab-effect" style={{ "--src": SOURCE_COLORS[focused.key] } as CSSProperties}>
                       <div className="lab-effect-head">
-                        <h4><SourceIcon source={focused} size={22} /> {focused.label}</h4>
+                        <h4 className="th-inner"><SourceIcon source={focused} size={22} /> {focused.label} <InfoTag slug={focused.infoSlug} compact /></h4>
                         <span className="lab-gas">{focused.gases}</span>
                       </div>
                       <p>{focused.effect}</p>
                       <div className="formula">
-                        {fmt(activity[focused.key])} {focused.unit}{focused.monthly ? " × 12" : ""} × {factors[focused.key]} {focused.factorUnit} ÷ 1000
+                      <span className="th-inner">
+                        <span>{fmt(activity[focused.key])} {focused.unit}{focused.monthly ? ` × ${focused.key === "lpg" ? lpgMonths : 12}` : ""} × {factors[focused.key]} {focused.factorUnit} ÷ 1000</span>
+                        <InfoTag slug={focused.infoSlug} compact />
+                      </span>
                         = <b>{fmt(emissions[focused.key], 2)} t CO₂e/yr</b>
                         {total > 0 && <> ({fmt((emissions[focused.key] / total) * 100, 1)}% of the village)</>}
                       </div>

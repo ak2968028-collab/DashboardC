@@ -5,6 +5,7 @@ import type {
   SupervisorVillage, SurveyField, User, Village, VillageDetails, VillageFactorStats, VillageScene, VillageElevation, EmissionGrid, BlogPost, BlogPostDetails,
   ResearchPaper,
 } from "./types";
+import type { MethodologyInfo } from "./methodologies";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status?: number) {
@@ -79,12 +80,18 @@ export async function errorMessage(res: Response): Promise<string> {
   }
 }
 
-export const useVillages = () => useSWR<Village[]>("/api/villages", fetcher);
+export const DEFAULT_YEAR = 2025;
+export const useYears = () => useSWR<number[]>("/api/years", fetcher, { revalidateOnFocus: false });
+export const useVillages = (year = DEFAULT_YEAR) =>
+  useSWR<Village[]>(`/api/villages?year=${year}`, fetcher, { keepPreviousData: true });
 export const useBlocks = () => useSWR<string[]>("/api/blocks", fetcher);
-export const useSummary = () => useSWR<Summary>("/api/summary", fetcher);
+export const useSummary = (year = DEFAULT_YEAR) =>
+  useSWR<Summary>(`/api/summary?year=${year}`, fetcher, { keepPreviousData: true });
 export const useEmissionFactors = () => useSWR<EmissionFactor[]>("/api/emission-factors", fetcher);
-export const useVillage = (code: string | null) =>
-  useSWR<VillageDetails>(code ? `/api/villages/${code}` : null, fetcher);
+export const useVillage = (code: string | null, year = DEFAULT_YEAR) =>
+  useSWR<VillageDetails>(code ? `/api/villages/${code}?year=${year}` : null, fetcher, { keepPreviousData: true });
+export const useMethodologies = () =>
+  useSWR<MethodologyInfo[]>("/api/references/methodologies", fetcher, { revalidateOnFocus: false });
 /** Cadastral layout for the Carbon Lab 3D view (404 when the village has no parcel data). */
 export const useVillageScene = (code: string | null) =>
   useSWR<VillageScene>(code ? `/api/villages/${code}/scene` : null, fetcher, { revalidateOnFocus: false, shouldRetryOnError: false });

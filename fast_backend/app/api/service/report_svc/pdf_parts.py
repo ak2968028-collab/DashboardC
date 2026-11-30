@@ -34,6 +34,9 @@ SECTOR_COLORS = {
     "Electricity Energy": colors.HexColor("#fbc02d"),
     "Transport (Petrol)": colors.HexColor("#8e24aa"),
     "Solid Waste": colors.HexColor("#00897b"),
+    "Cattle Enteric": colors.HexColor("#e64a19"),
+    "Buffalo Enteric": colors.HexColor("#bf360c"),
+    "Goat & Sheep Enteric": colors.HexColor("#ffb300"),
     "Livestock Enteric": colors.HexColor("#e64a19"),
 }
 # Per-capita emission classes on the district map (dashboard "reds" scale).
@@ -451,11 +454,12 @@ def sector_pie(shares, width, height):
         pie.slices[i].fillColor = SECTOR_COLORS.get(sector, MUTED)
     d.add(pie)
     lx = size + 22
+    step = 15 if len(data) <= 6 else min(15, (height - 20) / max(len(data), 1))
     for i, (sector, t) in enumerate(data):
-        y = height - 18 - i * 16
-        d.add(Rect(lx, y, 10, 10, fillColor=SECTOR_COLORS.get(sector, MUTED), strokeColor=None))
-        d.add(String(lx + 15, y + 2, sector, fontName="Helvetica", fontSize=7.5, fillColor=TEXT))
-        d.add(String(width - 4, y + 2, f"{t / total * 100:.1f}%", fontName="Helvetica-Bold", fontSize=7.5,
+        y = height - 16 - i * step
+        d.add(Rect(lx, y, 9, 9, fillColor=SECTOR_COLORS.get(sector, MUTED), strokeColor=None))
+        d.add(String(lx + 13, y + 1.5, sector, fontName="Helvetica", fontSize=7, fillColor=TEXT))
+        d.add(String(width - 4, y + 1.5, f"{t / total * 100:.1f}%", fontName="Helvetica-Bold", fontSize=7,
                      fillColor=TEXT, textAnchor="end"))
     return d
 

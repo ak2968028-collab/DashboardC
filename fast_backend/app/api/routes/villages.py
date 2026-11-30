@@ -8,20 +8,29 @@ from app.api.service.report_svc.reporting import ADVANCED
 from app.api.service.scene_svc import scene_svc
 from app.api.service.village_svc import village_svc
 from app.database.config.dependency import db_read
+from app.database.models import DEFAULT_YEAR
 
 router = APIRouter()
 
 
 @router.get("", response_model=list[Village_record])
-async def get_villages(db: db_read, block: str | None = Query(None, description="Filter by block name")):
-    """All villages with activity data and calculated emissions."""
-    return await village_svc.get_villages(db, block)
+async def get_villages(
+    db: db_read,
+    block: str | None = Query(None, description="Filter by block name"),
+    year: int = Query(DEFAULT_YEAR, description="Survey/projection year (2024, 2025, 2026)"),
+):
+    """All villages with activity data and calculated emissions for a given year."""
+    return await village_svc.get_villages(db, block, year=year)
 
 
 @router.get("/{village_code}", response_model=Village_details)
-async def get_village(db: db_read, village_code: str):
-    """Complete record of all 12 parameters and emissions for one village."""
-    return await village_svc.get_village(db, village_code)
+async def get_village(
+    db: db_read,
+    village_code: str,
+    year: int = Query(DEFAULT_YEAR, description="Survey/projection year (2024, 2025, 2026)"),
+):
+    """Complete record of all parameters, multi-year history, and emissions for one village."""
+    return await village_svc.get_village(db, village_code, year=year)
 
 
 @router.get("/{village_code}/scene", response_model=Village_scene)

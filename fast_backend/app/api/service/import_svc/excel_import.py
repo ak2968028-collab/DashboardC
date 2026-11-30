@@ -10,51 +10,61 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.crud.village.async_crud import Village_crud, Village_record_crud
 from app.database.models import (
-    Demographics, EnergyConsumption, LandUse, LivestockPopulation, TransportActivity, WasteManagement, WaterResources,
+    DEFAULT_YEAR, Demographics, EnergyConsumption, LandUse, LivestockPopulation, TransportActivity,
+    WasteManagement, WaterResources,
 )
 
 REQUIRED_COLUMNS = ['village_code', 'village_name', 'block_name', 'total_residents', 'total_area_ha']
 
 
-def parse_village_row(row) -> tuple[dict, dict, str | None]:
+def _clean_float(val, default: float = 0.0) -> float:
+    return default if val is None or pd.isna(val) else float(val)
+
+
+def _clean_int(val, default: int = 0) -> int:
+    return default if val is None or pd.isna(val) else int(float(val))
+
+
+def parse_village_row(row, year: int = DEFAULT_YEAR) -> tuple[dict, dict, str | None]:
     """Validates one Excel row; returns (village core, {model: record}, warning)."""
     vcode = str(row['village_code']).strip()
     vname = str(row['village_name']).strip()
+    row_year = _clean_int(row.get('year'), year)
     village = {
         'village_code': vcode,
         'village_name': vname,
         'block_name': str(row['block_name']).strip(),
-        'subdistrict': str(row.get('subdistrict', 'Varanasi')).strip(),
-        'district': str(row.get('district', 'Varanasi')).strip(),
-        'state': str(row.get('state', 'Uttar Pradesh')).strip(),
-        'data_status': str(row.get('data_status', 'BASELINE_SURVEY_DATA')).strip(),
-        'latitude': float(row.get('latitude', 25.3)),
-        'longitude': float(row.get('longitude', 82.9)),
+        'subdistrict': str(row.get('subdistrict') or 'Varanasi').strip(),
+        'district': str(row.get('district') or 'Varanasi').strip(),
+        'state': str(row.get('state') or 'Uttar Pradesh').strip(),
+        'data_status': str(row.get('data_status') or 'BASELINE_SURVEY_DATA').strip(),
+        'latitude': _clean_float(row.get('latitude'), 25.3),
+        'longitude': _clean_float(row.get('longitude'), 82.9),
     }
 
     # Validation checks
-    pop = max(0, int(row.get('total_residents', 0)))
-    hh = max(0, int(row.get('total_households', round(pop/6.0) if pop > 0 else 0)))
-    tot_area = max(0.0, float(row.get('total_area_ha', 0.0)))
-    builtup = max(0.0, float(row.get('builtup_area_ha', 0.0)))
-    agri = max(0.0, float(row.get('agri_area_ha', 0.0)))
+    pop = max(0, _clean_int(row.get('total_residents'), 0))
+    hh = max(0, _clean_int(row.get('total_households'), round(pop / 6.0) if pop > 0 else 0))
+    tot_area = max(0.0, _clean_float(row.get('total_area_ha'), 0.0))
+    builtup = max(0.0, _clean_float(row.get('builtup_area_ha'), 0.0))
+    agri = max(0.0, _clean_float(row.get('agri_area_ha'), 0.0))
     warning = None
     if builtup + agri > tot_area * 1.05 and tot_area > 0:
         warning = f"Village {vname} ({vcode}): Built-up + Agri ({builtup + agri:.1f} ha) exceeds total area ({tot_area:.1f} ha)."
 
     def amount(col, default=0.0):
-        return max(0.0, float(row.get(col, default)))
+        return max(0.0, _clean_float(row.get(col), default))
 
     def count(col, default=0):
-        return max(0, int(row.get(col, default)))
+        return max(0, _clean_int(row.get(col), default))
 
     forest = amount('forest_area_ha')
     pond, river, canal = amount('pond_area_ha'), amount('river_area_ha'), amount('canal_area_ha')
-    cows, goats, sheep = count('cows_count'), count('goats_count'), count('sheep_count')
+    cows, buffalo, goats, sheep = count('cows_count'), count('buffalo_count'), count('goats_count'), count('sheep_count')
     records = {
         Demographics: {
-            'total_residents': pop, 'total_households': hh,
-            'total_male': int(row.get('total_male', 0)), 'total_female': int(row.get('total_female', 0)),
+            'year': row_year, 'total_residents': pop, 'total_households': hh,
+            'total_male': count('total_male'), 'total_female': count('total_female'),
         },
         LandUse: {
             'total_area_ha': tot_area, 'builtup_area_ha': builtup, 'agri_area_ha': agri, 'forest_area_ha': forest,
@@ -64,24 +74,31 @@ def parse_village_row(row) -> tuple[dict, dict, str | None]:
         },
         WaterResources: {
             'pond_area_ha': pond, 'river_area_ha': river, 'canal_area_ha': canal,
-            'well_irrig_area_ha': amount('well_irrig_area_ha'), 'other_water_ha': 0.0,
+            'well_irrig_area_ha': amount('well_irrig_area_ha'), 'other_water_ha': amount('other_water_ha'),
             'total_water_area_ha': amount('total_water_area_ha', pond + river + canal),
         },
         EnergyConsumption: {
-            'lpg_monthly_kg': amount('lpg_monthly_kg'), 'firewood_monthly_kg': amount('firewood_monthly_kg'),
+            'year': row_year,
+            'lpg_monthly_kg': amount('lpg_monthly_kg'),
+            'lpg_months_covered': 10 if row_year == 2026 else 12,
+            'lpg_is_partial_year': row_year == 2026,
+            'firewood_monthly_kg': amount('firewood_monthly_kg'),
             'electricity_monthly_kwh': amount('electricity_monthly_kwh'),
         },
-        WasteManagement: {'waste_monthly_kg': amount('waste_monthly_kg')},
-        TransportActivity: {'motorbikes_count': count('motorbikes_count'), 'petrol_monthly_litres': amount('petrol_monthly_litres')},
+        WasteManagement: {'year': row_year, 'waste_monthly_kg': amount('waste_monthly_kg')},
+        TransportActivity: {
+            'year': row_year, 'motorbikes_count': count('motorbikes_count'),
+            'petrol_monthly_litres': amount('petrol_monthly_litres'),
+        },
         LivestockPopulation: {
-            'cows_count': cows, 'goats_count': goats, 'sheep_count': sheep,
-            'total_livestock': count('total_livestock', cows + goats + sheep),
+            'year': row_year, 'cows_count': cows, 'buffalo_count': buffalo, 'goats_count': goats, 'sheep_count': sheep,
+            'total_livestock': count('total_livestock', cows + buffalo + goats + sheep),
         },
     }
     return village, records, warning
 
 
-async def import_village_excel(db: AsyncSession, excel: str | bytes):
+async def import_village_excel(db: AsyncSession, excel: str | bytes, year: int = DEFAULT_YEAR):
     """
     Imports Excel survey data (file path or file bytes) into the normalized village tables.
     Performs data integrity and range validation.
@@ -96,7 +113,7 @@ async def import_village_excel(db: AsyncSession, excel: str | bytes):
     village_crud = Village_crud(db)
     record_rows = {}
     for _, row in df.iterrows():
-        village, records, warning = parse_village_row(row)
+        village, records, warning = parse_village_row(row, year=year)
         if warning:
             report['warnings'].append(warning)
         village_id, inserted = await village_crud.upsert_village(village)

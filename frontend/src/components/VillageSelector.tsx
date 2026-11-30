@@ -446,7 +446,7 @@ export function CensusCode({ code, tone = "light" }: { code: string; tone?: "lig
 export function VillageToolbar() {
   const {
     states, districts, subdistricts, stateCode, districtCode, subdistrictCode,
-    setStateCode, setDistrictCode, setSubdistrictCode,
+    setStateCode, setDistrictCode, setSubdistrictCode, year, setYear, availableYears,
   } = useDashboard();
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -473,6 +473,16 @@ export function VillageToolbar() {
         <AreaSelect label="Sub-district" value={subdistrictCode} placeholder="" allLabel="All sub-districts"
           disabled={!districtCode} onChange={setSubdistrictCode}
           options={subdistricts.map((s) => ({ code: s.subdistrict_code, name: s.subdistrict_name }))} />
+        <label className="field area-select area-year-select">
+          <span>Year</span>
+          <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+            {availableYears.map((y) => (
+              <option key={y} value={y}>
+                {y}{y === 2026 ? " (Jan–Oct LPG)" : y === 2025 ? " (Complete)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <div className="toolbar-village">
         <PlaceCombobox inputRef={searchRef} />

@@ -24,12 +24,12 @@ import {
 import { DonutChart } from "@/components/charts";
 import { useDashboard } from "@/components/DashboardContext";
 import { SECTORS } from "@/components/nav";
-import { CarbonLoader } from "@/components/ui";
+import { CarbonLoader, InfoTag } from "@/components/ui";
 import { CensusCode } from "@/components/VillageSelector";
 import { BASE_MAPS, THEMATIC_METRICS, type BaseMapId } from "@/components/VillageMap";
 import { useRasterLayers } from "@/lib/api";
 import { SCALES, scaleColors } from "@/lib/colors";
-import { fmt, mean, num } from "@/lib/format";
+import { fmt, fmtOpt, mean, num } from "@/lib/format";
 import type { NumericKey, Village } from "@/lib/types";
 
 // Leaflet needs the browser window, so the map is client-only.
@@ -48,14 +48,16 @@ const RANK_RAMPS = {
   browns: ["#4a1d00", "#7f2704", "#a63603", "#d94801", "#f16913", "#fdae6b", "#fee6ce"],
 };
 
-const RANK_METRICS: { label: string; col: NumericKey; decimals: number; unit: string; ramp: keyof typeof RANK_RAMPS }[] = [
-  { label: "Total Carbon Emission", col: "total_co2e_t_yr", decimals: 1, unit: "t CO₂e/yr", ramp: "reds" },
-  { label: "Per Capita Carbon", col: "per_capita_co2e_kg_yr", decimals: 1, unit: "kg CO₂e/yr", ramp: "reds" },
-  { label: "Total Population", col: "total_residents", decimals: 0, unit: "residents", ramp: "purples" },
-  { label: "Agricultural Land Area", col: "agri_area_ha", decimals: 1, unit: "ha", ramp: "greens" },
-  { label: "Electricity Consumption", col: "electricity_monthly_kwh", decimals: 0, unit: "kWh/mo", ramp: "blues" },
-  { label: "Solid Waste Generation", col: "waste_monthly_kg", decimals: 0, unit: "kg/mo", ramp: "browns" },
-  { label: "Total Livestock Count", col: "total_livestock", decimals: 0, unit: "head", ramp: "browns" },
+const RANK_METRICS: { label: string; col: NumericKey; decimals: number; unit: string; ramp: keyof typeof RANK_RAMPS; infoSlug: string }[] = [
+  { label: "Total Carbon Emission", col: "total_co2e_t_yr", decimals: 1, unit: "t CO₂e/yr", ramp: "reds", infoSlug: "carbon_inventory" },
+  { label: "Per Capita Carbon", col: "per_capita_co2e_kg_yr", decimals: 1, unit: "kg CO₂e/yr", ramp: "reds", infoSlug: "carbon_inventory" },
+  { label: "Total Population", col: "total_residents", decimals: 0, unit: "residents", ramp: "purples", infoSlug: "demography" },
+  { label: "Agricultural Land Area", col: "agri_area_ha", decimals: 1, unit: "ha", ramp: "greens", infoSlug: "agricultural_area" },
+  { label: "Electricity Consumption", col: "electricity_monthly_kwh", decimals: 0, unit: "kWh/mo", ramp: "blues", infoSlug: "electricity" },
+  { label: "Solid Waste Generation", col: "waste_monthly_kg", decimals: 0, unit: "kg/mo", ramp: "browns", infoSlug: "solid_waste" },
+  { label: "Total Livestock Count", col: "total_livestock", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
+  { label: "Buffalo Population", col: "buffalo_count", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
+  { label: "Cattle / Cows", col: "cows_count", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
 ];
 
 const TABLE_ROWS = [25, 50, 100, 0];
@@ -94,6 +96,9 @@ export default function MapPage() {
     selectedCode,
     setSelectedCode,
     activeVillage: v,
+    year,
+    setYear,
+    availableYears,
     showCodes,
   } = useDashboard();
 
@@ -186,16 +191,18 @@ export default function MapPage() {
     ].map((s) => ({ ...s, pct: Math.min(100, Math.round((s.val / total) * 100)) }));
   }, [v]);
 
-  // Detailed 6-source Carbon Emission breakdown (from /carbon)
+  // Detailed 8-source Carbon Emission breakdown
   const carbonSources = useMemo(() => {
     if (!v) return [];
     const items = [
-      { sector: "LPG Combustion", value: num(v.lpg_co2e_t_yr) },
-      { sector: "Firewood Biomass Burning", value: num(v.firewood_co2e_t_yr) },
-      { sector: "Grid Electricity Consumption", value: num(v.electricity_co2e_t_yr) },
-      { sector: "Motorbike Petrol Transport", value: num(v.transport_co2e_t_yr) },
+      { sector: "Firewood Biomass", value: num(v.firewood_co2e_t_yr) },
+      { sector: "Buffalo Enteric", value: num(v.buffalo_co2e_t_yr) },
+      { sector: "Cattle Enteric", value: num(v.cattle_co2e_t_yr) },
+      { sector: "Grid Electricity (0.820)", value: num(v.electricity_co2e_t_yr) },
+      { sector: "LPG Cooking", value: num(v.lpg_co2e_t_yr) },
+      { sector: "Motorbike Petrol", value: num(v.transport_co2e_t_yr) },
+      { sector: "Goat & Sheep Enteric", value: num(v.goat_sheep_co2e_t_yr) },
       { sector: "Solid Waste Disposal", value: num(v.waste_co2e_t_yr) },
-      { sector: "Livestock Enteric Fermentation", value: num(v.livestock_co2e_t_yr) },
     ];
     const colors = scaleColors(items.map((s) => s.value), SCALES.reds);
     const total = Math.max(items.reduce((sum, s) => sum + s.value, 0), 0.001);
@@ -261,7 +268,7 @@ export default function MapPage() {
             <span className="scalgo-brand-title">Varanasi GIS Workbench</span>
             <span className="scalgo-brand-sub">
               {areaLabel || "Varanasi District"}
-              {v ? ` · ${v.village_name}` : ""}
+              {v ? ` · ${v.village_name}` : ""} ({v?.year ?? year})
             </span>
           </div>
         </div>
@@ -370,7 +377,10 @@ export default function MapPage() {
           {leftOpen && (
             <div className="scalgo-panel-inner">
               <div className="scalgo-panel-title-bar">
-                <span>Locations &amp; Layers</span>
+                <span className="th-inner">
+                  <span>Locations &amp; Layers</span>
+                  <InfoTag slug="carbon_inventory" compact />
+                </span>
               </div>
 
               <div className="scalgo-panel-scroll">
@@ -421,6 +431,17 @@ export default function MapPage() {
                             <option value="">All sub-districts</option>
                             {subdistricts.map((s) => (
                               <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="scalgo-field">
+                          <span>Inventory Year</span>
+                          <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                            {availableYears.map((y) => (
+                              <option key={y} value={y}>
+                                {y}{y === 2026 ? " (Jan–Oct LPG)" : y === 2025 ? " (Complete)" : ""}
+                              </option>
                             ))}
                           </select>
                         </label>
@@ -652,31 +673,34 @@ export default function MapPage() {
                     </div>
 
                     <div className="scalgo-metric-highlight">
-                      <span className="label">{THEMATIC_METRICS[metricIdx].caption}</span>
-                      <strong className="val">{fmt(v[THEMATIC_METRICS[metricIdx].col], 1)}</strong>
+                      <span className="label th-inner">
+                        <span>{THEMATIC_METRICS[metricIdx].caption}</span>
+                        <InfoTag slug="carbon_inventory" compact />
+                      </span>
+                      <strong className="val">{fmtOpt(v[THEMATIC_METRICS[metricIdx].col], 1)}</strong>
                     </div>
 
                     <div className="scalgo-kpi-grid">
                       <div className="scalgo-kpi-tile">
-                        <span>Residents</span>
-                        <b>{fmt(v.total_residents)}</b>
+                        <span className="info-label-row">Residents <InfoTag slug="demography" compact /></span>
+                        <b>{fmtOpt(v.total_residents)}</b>
                       </div>
                       <div className="scalgo-kpi-tile">
-                        <span>Total Area</span>
-                        <b>{fmt(v.total_area_ha, 1)} ha</b>
+                        <span className="info-label-row">Total Area <InfoTag slug="total_area" compact /></span>
+                        <b>{v.total_area_ha != null ? `${fmtOpt(v.total_area_ha, 1)} ha` : "No data"}</b>
                       </div>
                       <div className="scalgo-kpi-tile">
-                        <span>Emissions</span>
-                        <b>{fmt(v.total_co2e_t_yr, 1)} t/yr</b>
+                        <span className="info-label-row">Emissions <InfoTag slug="carbon_inventory" compact /></span>
+                        <b>{fmtOpt(v.total_co2e_t_yr, 1)} t/yr</b>
                       </div>
                       <div className="scalgo-kpi-tile">
-                        <span>Per Capita</span>
-                        <b>{fmt(v.per_capita_co2e_kg_yr, 1)} kg/yr</b>
+                        <span className="info-label-row">Per Capita <InfoTag slug="carbon_inventory" compact /></span>
+                        <b>{fmtOpt(v.per_capita_co2e_kg_yr, 1)} kg/yr</b>
                       </div>
                     </div>
 
                     <div className="scalgo-inspector-card">
-                      <h4>Sectoral CO₂e Breakdown</h4>
+                      <h4 className="info-label-row">Sectoral CO₂e Breakdown <InfoTag slug="carbon_inventory" compact /></h4>
                       <div className="scalgo-sector-bars">
                         {sectors.map((s) => (
                           <div key={s.label} className="scalgo-sector-row">
@@ -693,12 +717,12 @@ export default function MapPage() {
                     </div>
 
                     <div className="scalgo-inspector-card">
-                      <h4>Land Use Summary</h4>
+                      <h4 className="info-label-row">Land Use Summary <InfoTag slug="agricultural_area" compact /></h4>
                       <dl className="scalgo-dl">
-                        <div><dt>Built-up</dt><dd>{fmt(v.builtup_area_ha, 1)} ha</dd></div>
-                        <div><dt>Agriculture</dt><dd>{fmt(v.agri_area_ha, 1)} ha</dd></div>
-                        <div><dt>Water Bodies</dt><dd>{fmt(v.total_water_area_ha, 1)} ha</dd></div>
-                        <div><dt>Households</dt><dd>{fmt(v.total_households)}</dd></div>
+                        <div><dt className="th-inner">Built-up <InfoTag slug="builtup_area" compact /></dt><dd>{fmtOpt(v.builtup_area_ha, 1)} ha</dd></div>
+                        <div><dt className="th-inner">Agriculture <InfoTag slug="agricultural_area" compact /></dt><dd>{fmtOpt(v.agri_area_ha, 1)} ha</dd></div>
+                        <div><dt className="th-inner">Water Bodies <InfoTag slug="water_resources" compact /></dt><dd>{fmtOpt(v.total_water_area_ha, 1)} ha</dd></div>
+                        <div><dt className="th-inner">Households <InfoTag slug="demography" compact /></dt><dd>{fmtOpt(v.total_households)}</dd></div>
                       </dl>
                     </div>
 
@@ -749,25 +773,25 @@ export default function MapPage() {
 
                     <div className="scalgo-kpi-grid">
                       <div className="scalgo-kpi-tile accent-red">
-                        <span>Total Footprint</span>
+                        <span className="info-label-row">Total Footprint <InfoTag slug="carbon_inventory" compact /></span>
                         <b>{fmt(num(v.total_co2e_t_yr), 2)} t/yr</b>
                       </div>
                       <div className="scalgo-kpi-tile accent-orange">
-                        <span>Per Capita</span>
-                        <b>{fmt(v.per_capita_co2e_kg_yr, 1)} kg/yr</b>
+                        <span className="info-label-row">Per Capita <InfoTag slug="carbon_inventory" compact /></span>
+                        <b>{fmtOpt(v.per_capita_co2e_kg_yr, 1)} kg/yr</b>
                       </div>
                       <div className="scalgo-kpi-tile accent-blue">
-                        <span>Energy Sector</span>
+                        <span className="info-label-row">Energy Sector <InfoTag slug="electricity" compact /></span>
                         <b>{fmt(num(v.energy_total_co2e_t_yr), 2)} t/yr</b>
                       </div>
                       <div className="scalgo-kpi-tile accent-green">
-                        <span>AFOLU &amp; Waste</span>
+                        <span className="info-label-row">AFOLU &amp; Waste <InfoTag slug="cattle_buffalo" compact /></span>
                         <b>{fmt(num(v.total_co2e_t_yr) - num(v.energy_total_co2e_t_yr), 2)} t/yr</b>
                       </div>
                     </div>
 
                     <div className="scalgo-inspector-card">
-                      <h4>GHG Emissions by Source (t CO₂e/yr)</h4>
+                      <h4 className="info-label-row">GHG Emissions by Source (t CO₂e/yr) <InfoTag slug="carbon_inventory" compact /></h4>
                       <div className="scalgo-sector-bars">
                         {carbonSources.map((s) => (
                           <div key={s.sector} className="scalgo-sector-row">
@@ -793,17 +817,17 @@ export default function MapPage() {
                     </div>
 
                     <div className="scalgo-inspector-card">
-                      <h4>IPCC Tier-1 Emission Factors</h4>
+                      <h4>IPCC Tier-1 Emission Factors <InfoTag slug="carbon_inventory" compact /></h4>
                       <div className="scalgo-formula-mini">
                         Total GHG = Σ (Annual Activity × Factor) / 1000
                       </div>
                       <ul className="scalgo-factor-list">
-                        <li><b>LPG:</b> 2.984 kg CO₂e/kg (IPCC 2006)</li>
-                        <li><b>Firewood:</b> 1.747 kg CO₂e/kg (MoEFCC/IPCC)</li>
-                        <li><b>Electricity:</b> 0.820 kg CO₂/kWh (CEA India v20.0)</li>
-                        <li><b>Transport:</b> 2.310 kg CO₂e/litre (IPCC 2006)</li>
-                        <li><b>Solid Waste:</b> 0.450 kg CO₂e/kg (IPCC FOD)</li>
-                        <li><b>Livestock:</b> Cattle 980 · Goat/Sheep 145.6 kg/yr</li>
+                        <li><b>LPG:</b> 2.984 kg CO₂e/kg <InfoTag slug="lpg" compact /></li>
+                        <li><b>Firewood:</b> 1.747 kg CO₂e/kg <InfoTag slug="firewood" compact /></li>
+                        <li><b>Electricity:</b> 0.820 (CEA v20: 0.727) kg/kWh <InfoTag slug="electricity" compact /></li>
+                        <li><b>Transport:</b> 2.310 kg CO₂e/litre <InfoTag slug="transport" compact /></li>
+                        <li><b>Solid Waste:</b> 0.450 kg CO₂e/kg <InfoTag slug="solid_waste" compact /></li>
+                        <li><b>Livestock:</b> Cattle 980 · Buffalo 1,596 · Goat/Sheep 145.6 <InfoTag slug="cattle_buffalo" compact /></li>
                       </ul>
                     </div>
                   </div>
@@ -825,7 +849,7 @@ export default function MapPage() {
                 <div className="scalgo-ranking-pane">
                   <div className="scalgo-ranking-controls">
                     <label className="scalgo-field">
-                      <span>Ranking Metric</span>
+                      <span className="info-label-row">Ranking Metric <InfoTag slug={rankMetric.infoSlug} compact /></span>
                       <select value={rankMetricIdx} onChange={(e) => handleRankMetricChange(Number(e.target.value))}>
                         {RANK_METRICS.map((m, i) => (
                           <option key={m.col} value={i}>{m.label} ({m.unit})</option>
@@ -954,14 +978,14 @@ export default function MapPage() {
                       return (
                         <>
                           <div className="scalgo-inspector-head">
-                            <div className="scalgo-inspector-badge"><span>Observed Census / Survey</span></div>
-                            <h3>{v.village_name} — Demography</h3>
+                            <div className="scalgo-inspector-badge"><span>Census / TGPP Estimate ({v.year ?? year})</span></div>
+                            <h3 className="th-inner">{v.village_name} — Demography <InfoTag slug="demography" compact /></h3>
                           </div>
                           <div className="scalgo-kpi-grid">
-                            <div className="scalgo-kpi-tile"><span>Total Residents</span><b>{fmt(v.total_residents)}</b></div>
-                            <div className="scalgo-kpi-tile"><span>Households</span><b>{fmt(v.total_households)}</b></div>
-                            <div className="scalgo-kpi-tile"><span>Male Residents</span><b>{fmt(v.total_male)}</b></div>
-                            <div className="scalgo-kpi-tile"><span>Female Residents</span><b>{fmt(v.total_female)}</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Total Residents <InfoTag slug="demography" compact /></span><b>{fmtOpt(v.total_residents)}</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Households <InfoTag slug="demography" compact /></span><b>{fmtOpt(v.total_households)}</b></div>
+                            <div className="scalgo-kpi-tile"><span>Male Residents</span><b>{fmtOpt(v.total_male)}</b></div>
+                            <div className="scalgo-kpi-tile"><span>Female Residents</span><b>{fmtOpt(v.total_female)}</b></div>
                           </div>
                           <div className="scalgo-inspector-card">
                             <h4>Gender Composition</h4>
@@ -1020,14 +1044,14 @@ export default function MapPage() {
                       return (
                         <>
                           <div className="scalgo-inspector-head">
-                            <div className="scalgo-inspector-badge"><span>Observed GIS / Census</span></div>
-                            <h3>{v.village_name} — Land &amp; Water</h3>
+                            <div className="scalgo-inspector-badge"><span>Census 2011 + JRC GSW 2024</span></div>
+                            <h3 className="th-inner">{v.village_name} — Land &amp; Water <InfoTag slug="water_resources" compact /></h3>
                           </div>
                           <div className="scalgo-kpi-grid">
-                            <div className="scalgo-kpi-tile"><span>Total Area</span><b>{fmt(v.total_area_ha, 2)} ha</b></div>
-                            <div className="scalgo-kpi-tile"><span>Agricultural</span><b>{fmt(v.agri_area_ha, 2)} ha</b></div>
-                            <div className="scalgo-kpi-tile"><span>Built-up</span><b>{fmt(v.builtup_area_ha, 2)} ha</b></div>
-                            <div className="scalgo-kpi-tile"><span>Surface Water</span><b>{fmt(v.total_water_area_ha, 2)} ha</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Total Area <InfoTag slug="total_area" compact /></span><b>{fmtOpt(v.total_area_ha, 2)} ha</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Agricultural <InfoTag slug="agricultural_area" compact /></span><b>{fmtOpt(v.agri_area_ha, 2)} ha</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Built-up <InfoTag slug="builtup_area" compact /></span><b>{fmtOpt(v.builtup_area_ha, 2)} ha</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Surface Water <InfoTag slug="water_resources" compact /></span><b>{fmtOpt(v.total_water_area_ha, 2)} ha</b></div>
                           </div>
                           {land.length > 0 && (
                             <div className="scalgo-inspector-card">
@@ -1068,25 +1092,25 @@ export default function MapPage() {
                       return (
                         <>
                           <div className="scalgo-inspector-head">
-                            <div className="scalgo-inspector-badge"><span>Observed Activity Survey</span></div>
-                            <h3>{v.village_name} — Energy</h3>
+                            <div className="scalgo-inspector-badge"><span>REDI / PPAC / HCES ({v.year ?? year})</span></div>
+                            <h3 className="th-inner">{v.village_name} — Energy <InfoTag slug="electricity" compact /></h3>
                           </div>
                           <div className="scalgo-kpi-grid">
                             <div className="scalgo-kpi-tile accent-orange">
-                              <span>LPG / month</span>
-                              <b>{fmt(v.lpg_monthly_kg, 1)} kg</b>
+                              <span className="info-label-row">LPG / month <InfoTag slug="lpg" compact /></span>
+                              <b>{fmtOpt(v.lpg_monthly_kg, 1)} kg</b>
                             </div>
                             <div className="scalgo-kpi-tile">
-                              <span>Firewood / month</span>
-                              <b>{fmt(v.firewood_monthly_kg, 1)} kg</b>
+                              <span className="info-label-row">Firewood / month <InfoTag slug="firewood" compact /></span>
+                              <b>{fmtOpt(v.firewood_monthly_kg, 1)} kg</b>
                             </div>
                             <div className="scalgo-kpi-tile accent-blue">
-                              <span>Electricity / month</span>
-                              <b>{fmt(v.electricity_monthly_kwh, 1)} kWh</b>
+                              <span className="info-label-row">Electricity / month <InfoTag slug="electricity" compact /></span>
+                              <b>{fmtOpt(v.electricity_monthly_kwh, 1)} kWh</b>
                             </div>
                             <div className="scalgo-kpi-tile">
-                              <span>Annual Grid Use</span>
-                              <b>{fmt(num(v.electricity_monthly_kwh) * 12, 0)} kWh</b>
+                              <span className="info-label-row">CEA 0.727 Alt <InfoTag slug="electricity" compact /></span>
+                              <b>{fmtOpt(v.electricity_cea727_co2e_t_yr, 2)} t CO₂e</b>
                             </div>
                           </div>
                           <div className="scalgo-inspector-card">
@@ -1145,25 +1169,25 @@ export default function MapPage() {
                       return (
                         <>
                           <div className="scalgo-inspector-head">
-                            <div className="scalgo-inspector-badge"><span>Observed Activity Survey</span></div>
-                            <h3>{v.village_name} — Transport</h3>
+                            <div className="scalgo-inspector-badge"><span>NFHS-5 / VAHAN UP65 ({v.year ?? year})</span></div>
+                            <h3 className="th-inner">{v.village_name} — Transport <InfoTag slug="transport" compact /></h3>
                           </div>
                           <div className="scalgo-kpi-grid">
                             <div className="scalgo-kpi-tile accent-blue">
-                              <span>2-Wheelers</span>
-                              <b>{fmt(v.motorbikes_count)}</b>
+                              <span className="info-label-row">2-Wheelers <InfoTag slug="transport" compact /></span>
+                              <b>{fmtOpt(v.motorbikes_count)}</b>
                             </div>
                             <div className="scalgo-kpi-tile">
                               <span>Bikes / Household</span>
                               <b>{ratio.toFixed(2)}</b>
                             </div>
                             <div className="scalgo-kpi-tile">
-                              <span>Monthly Petrol</span>
-                              <b>{fmt(v.petrol_monthly_litres, 1)} L</b>
+                              <span className="info-label-row">Monthly Petrol <InfoTag slug="transport" compact /></span>
+                              <b>{fmtOpt(v.petrol_monthly_litres, 1)} L</b>
                             </div>
                             <div className="scalgo-kpi-tile">
                               <span>Annual Fuel</span>
-                              <b>{fmt(num(v.petrol_monthly_litres) * 12, 1)} L/yr</b>
+                              <b>{fmtOpt(v.petrol_monthly_litres != null ? num(v.petrol_monthly_litres) * 12 : null, 1)} L/yr</b>
                             </div>
                           </div>
                           <div className="scalgo-inspector-card">
@@ -1183,25 +1207,25 @@ export default function MapPage() {
                       return (
                         <>
                           <div className="scalgo-inspector-head">
-                            <div className="scalgo-inspector-badge"><span>Observed Activity Survey</span></div>
-                            <h3>{v.village_name} — Solid Waste</h3>
+                            <div className="scalgo-inspector-badge"><span>SBM-G 0.08 kg/cap/day ({v.year ?? year})</span></div>
+                            <h3 className="th-inner">{v.village_name} — Solid Waste <InfoTag slug="solid_waste" compact /></h3>
                           </div>
                           <div className="scalgo-kpi-grid">
                             <div className="scalgo-kpi-tile accent-red">
-                              <span>Monthly Waste</span>
-                              <b>{fmt(monthly, 1)} kg</b>
+                              <span className="info-label-row">Monthly Waste <InfoTag slug="solid_waste" compact /></span>
+                              <b>{fmtOpt(v.waste_monthly_kg, 1)} kg</b>
                             </div>
                             <div className="scalgo-kpi-tile">
                               <span>Annual Waste</span>
-                              <b>{fmt((monthly * 12) / 1000, 2)} t/yr</b>
+                              <b>{fmtOpt(v.waste_monthly_kg != null ? (monthly * 12) / 1000 : null, 2)} t/yr</b>
                             </div>
                             <div className="scalgo-kpi-tile">
                               <span>Per Capita / Day</span>
                               <b>{perCapitaDaily.toFixed(3)} kg</b>
                             </div>
                             <div className="scalgo-kpi-tile">
-                              <span>Waste Emissions</span>
-                              <b>{fmt(v.waste_co2e_t_yr, 2)} t CO₂e/yr</b>
+                              <span className="info-label-row">Waste Emissions <InfoTag slug="solid_waste" compact /></span>
+                              <b>{fmtOpt(v.waste_co2e_t_yr, 2)} t CO₂e/yr</b>
                             </div>
                           </div>
                         </>
@@ -1211,6 +1235,7 @@ export default function MapPage() {
                     {sectorKey === "livestock" && (() => {
                       const animals = [
                         { species: "Dairy Cattle / Cows", count: num(v.cows_count), color: "#4e342e" },
+                        { species: "Buffalo (Riverine/Swamp)", count: num(v.buffalo_count), color: "#d84315" },
                         { species: "Goats (Caprine)", count: num(v.goats_count), color: "#ffb300" },
                         { species: "Sheep (Ovine)", count: num(v.sheep_count), color: "#8d6e63" },
                       ];
@@ -1218,14 +1243,14 @@ export default function MapPage() {
                       return (
                         <>
                           <div className="scalgo-inspector-head">
-                            <div className="scalgo-inspector-badge"><span>Observed Livestock Census</span></div>
-                            <h3>{v.village_name} — Livestock</h3>
+                            <div className="scalgo-inspector-badge"><span>DAHD Livestock Census ({v.year ?? year})</span></div>
+                            <h3>{v.village_name} — Livestock <InfoTag slug="cattle_buffalo" compact /></h3>
                           </div>
                           <div className="scalgo-kpi-grid">
-                            <div className="scalgo-kpi-tile accent-green"><span>Total Livestock</span><b>{fmt(v.total_livestock)}</b></div>
-                            <div className="scalgo-kpi-tile"><span>Dairy Cattle</span><b>{fmt(v.cows_count)}</b></div>
-                            <div className="scalgo-kpi-tile"><span>Goats</span><b>{fmt(v.goats_count)}</b></div>
-                            <div className="scalgo-kpi-tile"><span>Sheep</span><b>{fmt(v.sheep_count)}</b></div>
+                            <div className="scalgo-kpi-tile accent-green"><span className="info-label-row">Total Livestock <InfoTag slug="cattle_buffalo" compact /></span><b>{fmtOpt(v.total_livestock)}</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Dairy Cattle <InfoTag slug="cattle_buffalo" compact /></span><b>{fmtOpt(v.cows_count)}</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Buffalo <InfoTag slug="cattle_buffalo" compact /></span><b>{fmtOpt(v.buffalo_count)}</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Goats / Sheep <InfoTag slug="goats" compact /></span><b>{v.goats_count != null ? `${fmtOpt(v.goats_count)} / ${fmtOpt(v.sheep_count)}` : "No data"}</b></div>
                           </div>
                           <div className="scalgo-inspector-card">
                             <h4>Herd Composition</h4>

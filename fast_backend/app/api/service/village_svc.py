@@ -13,6 +13,7 @@ from app.database.crud.report.async_crud import Report_crud
 from app.database.crud.user.async_crud import Submission_crud
 from app.database.crud.village.async_crud import Village_crud
 from app.conf.logging.applog import logger
+from app.database.models import DEFAULT_YEAR
 from app.database.models.user import STATUS_APPROVED
 
 
@@ -41,11 +42,14 @@ def _lab_context(v) -> dict:
 
 class village_svc:
 
-    async def get_villages(db: AsyncSession, block: str | None = None):
-        return await Village_crud(db).get_records(block)
+    async def get_years(db: AsyncSession) -> list[int]:
+        return await Village_crud(db).get_available_years()
 
-    async def get_village(db: AsyncSession, village_code: str):
-        village = await Village_crud(db).get_details(village_code)
+    async def get_villages(db: AsyncSession, block: str | None = None, year: int = DEFAULT_YEAR):
+        return await Village_crud(db).get_records(block, year=year)
+
+    async def get_village(db: AsyncSession, village_code: str, year: int = DEFAULT_YEAR):
+        village = await Village_crud(db).get_details(village_code, year=year)
         if not village:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Village {village_code} not found")
         return village
@@ -53,12 +57,12 @@ class village_svc:
     async def get_blocks(db: AsyncSession):
         return await Village_crud(db).get_blocks()
 
-    async def get_summary(db: AsyncSession):
+    async def get_summary(db: AsyncSession, year: int = DEFAULT_YEAR):
         crud = Village_crud(db)
         return {
-            **await crud.get_district_totals(),
-            'block_emissions': await crud.get_block_emissions(),
-            'sector_emissions': await crud.get_sector_emissions(),
+            **await crud.get_district_totals(year=year),
+            'block_emissions': await crud.get_block_emissions(year=year),
+            'sector_emissions': await crud.get_sector_emissions(year=year),
         }
 
     async def village_pdf(db: AsyncSession, village_code: str, level: str = BASIC) -> tuple[bytes, str]:
@@ -87,13 +91,13 @@ class village_svc:
         v = await village_svc.get_village(db, village_code)
         return export_village_csv(v), f"{safe_filename(v['village_name'])}_{v['village_code']}_data.csv"
 
-    async def export_excel(db: AsyncSession) -> bytes:
-        df = pd.DataFrame(await Village_crud(db).get_records())
+    async def export_excel(db: AsyncSession, year: int = DEFAULT_YEAR) -> bytes:
+        df = pd.DataFrame(await Village_crud(db).get_records(year=year))
 
         def to_xlsx():
             buffer = io.BytesIO()
             with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
-                df.to_excel(writer, index=False, sheet_name='Varanasi_Villages')
+                df.to_excel(writer, index=False, sheet_name=f'Varanasi_Villages_{year}')
             return buffer.getvalue()
 
         return await run_in_threadpool(to_xlsx)

@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDashboard } from "@/components/DashboardContext";
 import type { RankBand } from "@/components/RankingMap";
-import { CarbonLoader, PageTitle } from "@/components/ui";
+import { CarbonLoader, InfoTag, PageTitle } from "@/components/ui";
 import { fmt } from "@/lib/format";
 import type { NumericKey, Village } from "@/lib/types";
 
@@ -23,14 +23,16 @@ const RAMPS = {
   browns: ["#4a1d00", "#7f2704", "#a63603", "#d94801", "#f16913", "#fdae6b", "#fee6ce"],
 };
 
-const METRICS: { label: string; col: NumericKey; decimals: number; unit: string; ramp: keyof typeof RAMPS }[] = [
-  { label: "Total Carbon Emission", col: "total_co2e_t_yr", decimals: 1, unit: "t CO₂e/yr", ramp: "reds" },
-  { label: "Per Capita Carbon", col: "per_capita_co2e_kg_yr", decimals: 1, unit: "kg CO₂e/yr", ramp: "reds" },
-  { label: "Total Population", col: "total_residents", decimals: 0, unit: "residents", ramp: "purples" },
-  { label: "Agricultural Land Area", col: "agri_area_ha", decimals: 1, unit: "ha", ramp: "greens" },
-  { label: "Electricity Consumption", col: "electricity_monthly_kwh", decimals: 0, unit: "kWh/month", ramp: "blues" },
-  { label: "Solid Waste Generation", col: "waste_monthly_kg", decimals: 0, unit: "kg/month", ramp: "browns" },
-  { label: "Total Livestock Count", col: "total_livestock", decimals: 0, unit: "head", ramp: "browns" },
+const METRICS: { label: string; col: NumericKey; decimals: number; unit: string; ramp: keyof typeof RAMPS; infoSlug: string }[] = [
+  { label: "Total Carbon Emission", col: "total_co2e_t_yr", decimals: 1, unit: "t CO₂e/yr", ramp: "reds", infoSlug: "carbon_inventory" },
+  { label: "Per Capita Carbon", col: "per_capita_co2e_kg_yr", decimals: 1, unit: "kg CO₂e/yr", ramp: "reds", infoSlug: "carbon_inventory" },
+  { label: "Total Population", col: "total_residents", decimals: 0, unit: "residents", ramp: "purples", infoSlug: "demography" },
+  { label: "Agricultural Land Area", col: "agri_area_ha", decimals: 1, unit: "ha", ramp: "greens", infoSlug: "agricultural_area" },
+  { label: "Electricity Consumption", col: "electricity_monthly_kwh", decimals: 0, unit: "kWh/month", ramp: "blues", infoSlug: "electricity" },
+  { label: "Solid Waste Generation", col: "waste_monthly_kg", decimals: 0, unit: "kg/month", ramp: "browns", infoSlug: "solid_waste" },
+  { label: "Total Livestock Count", col: "total_livestock", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
+  { label: "Buffalo Population", col: "buffalo_count", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
+  { label: "Dairy Cattle / Cows", col: "cows_count", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
 ];
 const TABLE_ROWS = [25, 50, 100, 0]; // 0 = all
 // Upper rank of each legend band; the last band runs to the end of the pool.
@@ -102,10 +104,13 @@ export default function RankingPage() {
 
   return (
     <>
-      <PageTitle>🏆 Village Environmental &amp; Emission Ranking</PageTitle>
+      <PageTitle infoSlug={metric.infoSlug}>Village Environmental &amp; Emission Ranking</PageTitle>
       <div className="controls rank-controls">
         <label className="field grow">
-          <span>Ranking metric</span>
+          <span className="info-label-row">
+            <span>Ranking metric</span>
+            <InfoTag slug={metric.infoSlug} compact />
+          </span>
           <select value={metricIdx} onChange={(e) => setMetricIdx(Number(e.target.value))}>
             {METRICS.map((m, i) => <option key={m.col} value={i}>{m.label} ({m.unit})</option>)}
           </select>

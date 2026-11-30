@@ -4,7 +4,7 @@ import type { EmissionGrid } from "./types";
 /** Emission raster source -> the Carbon Lab sources (left panel) it is built from. */
 export const RASTER_GROUPS: Record<string, string[]> = {
   lpg: ["lpg"], firewood: ["firewood"], electricity: ["electricity"], transport: ["petrol"], waste: ["waste"],
-  livestock: ["cow", "goat", "sheep"],
+  livestock: ["cow", "buffalo", "goat", "sheep"],
 };
 
 export type GridEntry = EmissionGrid["legends"][string][number];

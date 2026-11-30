@@ -66,11 +66,13 @@ services:
       - ./database/init-databases.sql:/docker-entrypoint-initdb.d/zz-init-databases.sql:ro
     healthcheck:
       # Over TCP: during first-time initialisation Postgres only listens on its Unix socket and then restarts,
-      # so a socket check reports healthy too early.
+      # so a socket check reports healthy too early. Cold volume initdb + PostGIS extension creation can take
+      # >60s on disk sync + 10_postgis.sh + shutdown checkpoint (~105s total), so allow 120s start_period.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 30
+      start_period: 120s
     restart: unless-stopped
 
   # frontend:

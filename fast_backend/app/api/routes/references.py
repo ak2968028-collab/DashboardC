@@ -1,7 +1,7 @@
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, status
-from fastapi.responses import Response
+from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import FileResponse, Response
 
 from app.api.service.reference_svc import reference_svc
 from app.database.config.dependency import db_read
@@ -13,6 +13,25 @@ router = APIRouter()
 async def list_references(db: db_read):
     """All research papers of the References page (from the database)."""
     return await reference_svc.list_papers(db)
+
+
+@router.get("/methodologies", response_model=list[dict])
+async def list_methodologies(db: db_read, domain: str | None = Query(None)):
+    """Structured dataset methodology records extracted from the 13 domain PDFs."""
+    return await reference_svc.list_methodologies(db, domain=domain)
+
+
+@router.get("/methodologies/{slug}/pdf")
+async def get_methodology_pdf(db: db_read, slug: str):
+    """Original methodology PDF served inline for browser inspection from any frontend (i) tag."""
+    found = await reference_svc.get_methodology_pdf(db, slug)
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Methodology PDF '{slug}' not found")
+    path, filename = found
+    return FileResponse(path, media_type="application/pdf", headers={
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}",
+        "Cache-Control": "public, max-age=86400",
+    })
 
 
 @router.get("/{folder}/file/{file_type}")

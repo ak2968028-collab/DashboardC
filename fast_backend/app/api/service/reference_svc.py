@@ -1,12 +1,18 @@
-"""Research papers of the References page, read from the database (research_papers / research_paper_files, loaded
-from media/Research_paper by script/database/references/research_papers.py)."""
+"""Research papers and dataset methodologies of the References page, read from the database or CSV fallback."""
+import csv
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
-from app.database.models.reference import ResearchPaper, ResearchPaperFile
+from app.conf.logging.applog import logger
+from app.conf.settings import BASE_DIR, settings
+from app.database.models.reference import DatasetMethodology, ResearchPaper, ResearchPaperFile
+
+ORIGI_DIR = settings.MEDIA_DIR / "data" / "ORIGI"
+METHODOLOGY_CSV = settings.MEDIA_DIR / "data" / "raw" / "dataset_methodologies.csv"
 
 # API file type -> stored documents, in order of preference
 FILE_TYPES = {
@@ -58,6 +64,81 @@ class ReferenceService:
         unknown paper."""
         column = ResearchPaper.highlights_md if kind == "highlights" else ResearchPaper.report_md
         return (await db.execute(select(column).where(ResearchPaper.folder == folder))).scalar_one_or_none()
+
+    @staticmethod
+    def _csv_methodologies() -> list[dict[str, Any]]:
+        csv_path = METHODOLOGY_CSV if METHODOLOGY_CSV.exists() else (BASE_DIR / "media" / "data" / "raw" / "dataset_methodologies.csv")
+        if not csv_path.exists():
+            return []
+        with csv_path.open("r", encoding="utf-8", newline="") as f:
+            return [
+                {
+                    "slug": row["slug"],
+                    "domain": row["domain"],
+                    "title": row["title"],
+                    "pdf_filename": Path(row["pdf_relpath"]).name if row.get("pdf_relpath") else f"{row['slug']}.pdf",
+                    "pdf_relpath": row["pdf_relpath"],
+                    "summary": row["summary"],
+                    "formula": row["formula"],
+                    "sources": row["sources"],
+                    "coverage": row["coverage"],
+                    "limitations": row["limitations"],
+                    "status_badge": row["status_badge"],
+                    "pdf_url": f"/api/references/methodologies/{row['slug']}/pdf",
+                }
+                for row in csv.DictReader(f)
+            ]
+
+    @staticmethod
+    async def list_methodologies(db: AsyncSession, domain: str | None = None) -> list[dict[str, Any]]:
+        """Methodology summaries extracted from the 13 dataset PDFs for frontend (i) info-tags."""
+        rows = []
+        try:
+            rows = (await db.execute(select(DatasetMethodology).order_by(DatasetMethodology.id))).scalars().all()
+        except Exception as e:
+            logger.warning("DatasetMethodology query failed (%s); falling back to CSV", e)
+        if rows:
+            items = [
+                {
+                    "slug": m.slug,
+                    "domain": m.domain,
+                    "title": m.title,
+                    "pdf_filename": Path(m.pdf_relpath).name if m.pdf_relpath else f"{m.slug}.pdf",
+                    "pdf_relpath": m.pdf_relpath,
+                    "summary": m.summary,
+                    "formula": m.formula,
+                    "sources": m.sources,
+                    "coverage": m.coverage,
+                    "limitations": m.limitations,
+                    "status_badge": m.status_badge,
+                    "pdf_url": f"/api/references/methodologies/{m.slug}/pdf",
+                }
+                for m in rows
+            ]
+        else:
+            items = ReferenceService._csv_methodologies()
+        return [m for m in items if not domain or m["domain"] == domain]
+
+    @staticmethod
+    async def get_methodology_pdf(db: AsyncSession, slug: str) -> tuple[Path, str] | None:
+        """Resolves the source methodology PDF path on disk safely for inline browser display."""
+        row = None
+        try:
+            row = (await db.execute(select(DatasetMethodology).where(DatasetMethodology.slug == slug))).scalar_one_or_none()
+        except Exception as e:
+            logger.warning("DatasetMethodology PDF lookup failed (%s); falling back to CSV", e)
+        rel = row.pdf_relpath if row else next(
+            (m["pdf_relpath"] for m in ReferenceService._csv_methodologies() if m["slug"] == slug), None
+        )
+        if not rel:
+            return None
+        filename = Path(rel).name
+        for base in (ORIGI_DIR, BASE_DIR / "media" / "data" / "ORIGI"):
+            root = base.resolve()
+            candidate = (root / rel).resolve()
+            if root in candidate.parents and candidate.is_file():
+                return candidate, filename
+        return None
 
 
 reference_svc = ReferenceService()

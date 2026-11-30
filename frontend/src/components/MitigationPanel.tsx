@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, ChevronRight, Flame, Leaf, RotateCcw, Spar
 import { fmt } from "@/lib/format";
 import type { VillageDetails } from "@/lib/types";
 import type { Emissions } from "./CarbonLabScene";
+import { InfoTag } from "./ui";
 
 // A mature agroforestry / broadleaf tree in Uttar Pradesh absorbs ~22 kg CO2/year (IPCC default).
 export const TREE_KG_YR = 22;
@@ -49,7 +50,7 @@ export default function MitigationPanel({ village, grossEmissions, mitigation, o
   const biogasSavings = ((grossEmissions.firewood || 0) * mitigation.biogasPct) / 100;
   const compostSavings = ((grossEmissions.waste || 0) * mitigation.compostPct) / 100;
   const evSavings = ((grossEmissions.petrol || 0) * mitigation.evPct) / 100;
-  const agriSavings = (((grossEmissions.cow || 0) + (grossEmissions.goat || 0) + (grossEmissions.sheep || 0)) * 0.25 * mitigation.agriPct) / 100;
+  const agriSavings = (((grossEmissions.cow || 0) + (grossEmissions.buffalo || 0) + (grossEmissions.goat || 0) + (grossEmissions.sheep || 0)) * 0.25 * mitigation.agriPct) / 100;
 
   const totalAvoided = solarSavings + biogasSavings + compostSavings + evSavings + agriSavings;
   const totalPositiveOffset = totalAvoided + treeSequestered;
@@ -69,8 +70,8 @@ export default function MitigationPanel({ village, grossEmissions, mitigation, o
     <div className="mitigation-panel">
       <div className="lab-panel-head">
         <div>
-          <h4>🌱 Climate Interventions & Sinks</h4>
-          <p className="caption" style={{ margin: 0 }}>Offset & reduce village emissions</p>
+          <h4 className="th-inner">Climate Interventions &amp; Sinks <InfoTag slug="carbon_inventory" compact /></h4>
+          <p className="caption" style={{ margin: 0 }}>Offset &amp; reduce village emissions</p>
         </div>
         <button
           type="button"

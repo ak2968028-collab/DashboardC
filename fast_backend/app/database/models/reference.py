@@ -42,3 +42,21 @@ class ResearchPaperFile(Base):
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
 
     paper: Mapped["ResearchPaper"] = relationship(back_populates="files")
+
+
+class DatasetMethodology(Base):
+    """Methodology documentation extracted from the 13 domain PDFs (used for UI info tags and RAG)."""
+    __tablename__ = "dataset_methodologies"
+
+    slug: Mapped[str] = mapped_column(String, unique=True, nullable=False, index=True)
+    domain: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    variables: Mapped[str] = mapped_column(String, nullable=False, server_default="")
+    status_badge: Mapped[str] = mapped_column(String, nullable=False, server_default="")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    formula: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    sources: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    coverage: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    limitations: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    pdf_relpath: Mapped[str] = mapped_column(String, nullable=False, server_default="")
+    full_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")

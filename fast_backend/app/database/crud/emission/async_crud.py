@@ -10,7 +10,7 @@ class Emission_factor_crud(CrudBase):
         super().__init__(db, Model)
 
     async def upsert(self, rows: list[dict]):
-        await self.upsert_many(rows, conflict_col="id")
+        await self.upsert_many(rows, conflict_cols="id")
 
 
 class Village_emissions_crud(CrudBase):
@@ -19,4 +19,4 @@ class Village_emissions_crud(CrudBase):
         super().__init__(db, Model)
 
     async def upsert(self, rows: list[dict]):
-        await self.upsert_many(rows, conflict_col="village_id")
+        await self.upsert_many(rows, conflict_cols=["village_id", "year"])

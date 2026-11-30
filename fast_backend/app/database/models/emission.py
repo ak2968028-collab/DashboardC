@@ -1,11 +1,11 @@
-# Emission factor reference data and calculated (derived) village GHG emissions.
+# Emission factor reference data and calculated (derived) village GHG emissions per year.
 from typing import Optional
 
-from sqlalchemy import Float, Integer, String, Text, text
+from sqlalchemy import Float, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.models.base import Base
-from app.database.models.village import VillageRecord
+from app.database.models.village import YearVillageRecord
 
 
 def _tonnes():
@@ -26,16 +26,21 @@ class EmissionFactor(Base):
     publication_year: Mapped[Optional[int]] = mapped_column(Integer)
 
 
-class VillageEmissions(VillageRecord, Base):
-    """Derived GHG emissions in t CO2e / year (per capita in kg CO2e / person / year)."""
+class VillageEmissions(YearVillageRecord, Base):
+    """Derived GHG emissions in t CO2e / year (per capita in kg CO2e / person / year), normalized by (village_id, year)."""
     __tablename__ = "village_emissions"
+    __table_args__ = (UniqueConstraint("village_id", "year"),)
 
     lpg_co2e_t_yr: Mapped[float] = _tonnes()
     firewood_co2e_t_yr: Mapped[float] = _tonnes()
     electricity_co2e_t_yr: Mapped[float] = _tonnes()
+    electricity_cea727_co2e_t_yr: Mapped[float] = _tonnes()
     energy_total_co2e_t_yr: Mapped[float] = _tonnes()
     transport_co2e_t_yr: Mapped[float] = _tonnes()
     waste_co2e_t_yr: Mapped[float] = _tonnes()
+    cattle_co2e_t_yr: Mapped[float] = _tonnes()
+    buffalo_co2e_t_yr: Mapped[float] = _tonnes()
+    goat_sheep_co2e_t_yr: Mapped[float] = _tonnes()
     livestock_co2e_t_yr: Mapped[float] = _tonnes()
     total_co2e_t_yr: Mapped[float] = _tonnes()
     per_capita_co2e_kg_yr: Mapped[float] = _tonnes()

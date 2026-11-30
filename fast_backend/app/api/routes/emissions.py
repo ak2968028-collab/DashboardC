@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from app.api.schema.emission_schema import Emission_factor, Recompute_response
 from app.api.service.auth_svc.dependencies import admin_user
@@ -15,7 +15,7 @@ async def get_emission_factors(db: db_read):
 
 
 @router.post("/emissions/recompute", response_model=Recompute_response)
-async def recompute_emissions(db: db_write, _: admin_user):
-    """Recalculates emissions for every village using the active factors and invalidates the in-memory derived grid."""
-    count = await recompute_and_save_all_emissions(db)
+async def recompute_emissions(db: db_write, _: admin_user, year: int | None = Query(None)):
+    """Recalculates emissions for one year or every year using active factors and invalidates the derived grid."""
+    count = await recompute_and_save_all_emissions(db, year=year)
     return {"villages_recalculated": count}

@@ -6,8 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN groupadd -g 1000 appuser && useradd -r -g appuser -u 1000 -m -d /home/appuser appuser
 
-# Rasterio's bundled GDAL links to the system Expat shared library.
-RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
+# Rasterio's bundled GDAL links to Expat; poppler-utils (pdftotext) extracts text from PDFs for RAG training.
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /home/app

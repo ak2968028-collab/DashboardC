@@ -41,6 +41,25 @@ function bySection(fields: SurveyField[]) {
 
 const toText = (v: number | null | undefined) => (v == null ? "" : String(v));
 
+const PREVIEW_FACTORS = {
+  lpg_monthly_kg: 2.984 * 12 / 1000,
+  firewood_monthly_kg: 1.747 * 12 / 1000,
+  electricity_monthly_kwh: 0.82 * 12 / 1000,
+  petrol_monthly_litres: 2.31 * 12 / 1000,
+  waste_monthly_kg: 0.45 * 12 / 1000,
+  cows_count: 980 / 1000,
+  buffalo_count: 1596 / 1000,
+  goats_count: 145.6 / 1000,
+  sheep_count: 145.6 / 1000,
+} as const;
+
+function estimateTotalCo2e(getVal: (key: string) => number | null | undefined): number {
+  return (Object.entries(PREVIEW_FACTORS) as [string, number][]).reduce(
+    (sum, [k, mult]) => sum + Math.max(0, Number(getVal(k) || 0)) * mult,
+    0,
+  );
+}
+
 /** Survey attributes grouped by section, pre-filled with the village's dashboard values. */
 export function SurveyForm({ fields, current, busy, onSubmit }: {
   fields: SurveyField[];
@@ -52,6 +71,14 @@ export function SurveyForm({ fields, current, busy, onSubmit }: {
   const [values, setValues] = useState<Record<string, string>>(initial);
   const changed = fields.filter((f) => values[f.key].trim() !== initial[f.key]).length;
 
+  const currentCo2 = useMemo(() => estimateTotalCo2e((k) => current?.[k]), [current]);
+  const proposedCo2 = useMemo(() => estimateTotalCo2e((k) => {
+    const raw = values[k]?.trim();
+    if (!raw) return current?.[k] ?? 0;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : 0;
+  }), [values, current]);
+
   function submit(e: FormEvent) {
     e.preventDefault();
     onSubmit(Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== "")));
@@ -59,6 +86,11 @@ export function SurveyForm({ fields, current, busy, onSubmit }: {
 
   return (
     <form onSubmit={submit}>
+      <div className="alert info" style={{ marginBottom: 14 }}>
+        <b>Live Carbon Estimate Preview:</b> Proposed Total = <b>{fmt(proposedCo2, 2)} t CO₂e/yr</b>
+        {current != null && <> (Current dashboard: <b>{fmt(currentCo2, 2)} t CO₂e/yr</b>, delta {proposedCo2 >= currentCo2 ? "+" : ""}{fmt(proposedCo2 - currentCo2, 2)} t)</>}.
+        Approved submissions automatically recalculate and update all emission tables.
+      </div>
       <div className="grid grid-2">
         {bySection(fields).map(([section, sectionFields]) => (
           <section key={section} className="card">

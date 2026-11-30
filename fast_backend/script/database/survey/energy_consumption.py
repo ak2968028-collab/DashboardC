@@ -2,29 +2,17 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_connection import SURVEY_FILE, VILLAGE_FILE, engine, table_has_rows  # noqa: E402
-from survey_csv import survey_table  # noqa: E402
-
-# Table name and survey file
-TABLE_NAME = 'energy_consumption'
-
-
-def load_survey_to_db():
-    try:
-        if table_has_rows(TABLE_NAME):
-            print(f"{TABLE_NAME} already has data, skipping.")
-            return
-        # Read the survey CSV columns for this table (validated, linked to villages.id)
-        df = survey_table(VILLAGE_FILE, SURVEY_FILE, TABLE_NAME)
-
-        # Store data in the database
-        df.to_sql(TABLE_NAME, engine, if_exists='append', index=False)
-        print(f"Data from {SURVEY_FILE} has been successfully inserted into {TABLE_NAME}.")
-
-    except Exception as e:
-        print("An error occurred:", e)
-        sys.exit(1)
-
+from db_connection import ENERGY_FILE  # noqa: E402
+from survey_csv import load_normalized_table  # noqa: E402
 
 if __name__ == "__main__":
-    load_survey_to_db()
+    load_normalized_table(
+        ENERGY_FILE,
+        "energy_consumption",
+        int_cols=("year", "lpg_months_covered"),
+        float_cols=(
+            "lpg_monthly_kg", "firewood_monthly_kg", "firewood_low_kg", "firewood_high_kg",
+            "electricity_monthly_kwh", "electricity_kwh_low", "electricity_kwh_high", "electricity_co2e_cea727_t_yr",
+        ),
+        bool_cols=("lpg_is_partial_year", "is_estimate"),
+    )
