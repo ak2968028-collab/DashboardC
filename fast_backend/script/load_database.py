@@ -75,6 +75,8 @@ if __name__ == "__main__":
         "survey/waste_management.py",
         "survey/transport_activity.py",
         "survey/livestock_population.py",
+        # Website-approved supervisor/admin uploads saved in media/user/uploaded_villages.json
+        "survey/uploaded_villages.py",
         # Derived GHG emissions across all years
         "emissions/village_emissions.py",
         # Boundary polygons (PostGIS)

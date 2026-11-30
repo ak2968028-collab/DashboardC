@@ -171,12 +171,30 @@ export default function VisualizePage() {
   const [subdistrictCode, setSubdistrict] = useState<number | null>(null);
   const [selectedCode, setSelectedCode] = useState<string>(DEFAULT_VILLAGE);
 
-  const { data: states = [] } = useStates();
-  const { data: districts = [] } = useDistricts(stateCode);
-  const { data: subdistricts = [] } = useSubdistricts(districtCode);
-  const subVillages = useCensusVillages(subdistrictCode);
-  const districtVillages = useDistrictCensusVillages(subdistrictCode ? null : districtCode);
+  const { data: states = [] } = useStates(true);
+  const { data: districts = [] } = useDistricts(stateCode, true);
+  const { data: subdistricts = [] } = useSubdistricts(districtCode, true);
+  const subVillages = useCensusVillages(subdistrictCode, true);
+  const districtVillages = useDistrictCensusVillages(subdistrictCode ? null : districtCode, true);
   const census = subdistrictCode ? subVillages : districtVillages;
+
+  useEffect(() => {
+    if (states.length && (stateCode === null || !states.some((s) => s.state_code === stateCode))) {
+      setState(states[0].state_code);
+    }
+  }, [states, stateCode]);
+
+  useEffect(() => {
+    if (districts.length && (districtCode === null || !districts.some((d) => d.district_code === districtCode))) {
+      setDistrict(districts[0].district_code);
+    }
+  }, [districts, districtCode]);
+
+  useEffect(() => {
+    if (subdistrictCode !== null && subdistricts.length && !subdistricts.some((s) => s.subdistrict_code === subdistrictCode)) {
+      setSubdistrict(null);
+    }
+  }, [subdistricts, subdistrictCode]);
 
   const districtName = districts.find((d) => d.district_code === districtCode)?.district_name;
   const subdistrictName = subdistricts.find((s) => s.subdistrict_code === subdistrictCode)?.subdistrict_name;

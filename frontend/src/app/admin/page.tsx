@@ -48,8 +48,34 @@ export default function AdminPage() {
 function Approvals() {
   const [status, setStatus] = useState("pending");
   const [openId, setOpenId] = useState<number | null>(null);
+  const [busyDeleteId, setBusyDeleteId] = useState<number | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const { data: submissions = [], isLoading, mutate } = useSubmissions(true, status);
+
+  async function removeSubmission(s: Submission) {
+    const promptText = s.status === "approved"
+      ? `Delete uploaded data for ${s.village_name} (${s.village_code})? This removes it from both the database and media backup.`
+      : `Delete submission #${s.id} for ${s.village_name}?`;
+    if (!confirm(promptText)) return;
+    setBusyDeleteId(s.id);
+    setMessage(null);
+    try {
+      const res = await sendApi<{ action: string }>("DELETE", `/api/admin/submissions/${s.id}`);
+      if (openId === s.id) setOpenId(null);
+      await refreshAll();
+      await mutate();
+      setMessage({
+        kind: "success",
+        text: s.status === "approved"
+          ? `Deleted uploaded data for ${s.village_name} from both database (${res.action}) and media.`
+          : `Submission #${s.id} for ${s.village_name} deleted.`,
+      });
+    } catch (err) {
+      setMessage({ kind: "error", text: errorText(err) });
+    } finally {
+      setBusyDeleteId(null);
+    }
+  }
 
   return (
     <>
@@ -80,11 +106,21 @@ function Approvals() {
             { key: "modified_at", label: "Sent", render: (s) => fmtDate(s.modified_at) },
             { key: "status", label: "Status", render: (s) => <StatusPill status={s.status} /> },
             {
-              key: "review", label: "",
+              key: "review", label: "Actions",
               render: (s) => (
-                <button className={`btn ${openId === s.id ? "" : "primary"}`} onClick={() => setOpenId(openId === s.id ? null : s.id)}>
-                  {openId === s.id ? "Close" : s.status === "pending" ? "Review" : "View"}
-                </button>
+                <div className="row-actions">
+                  <button className={`btn ${openId === s.id ? "" : "primary"}`} onClick={() => setOpenId(openId === s.id ? null : s.id)}>
+                    {openId === s.id ? "Close" : s.status === "pending" ? "Review" : "View"}
+                  </button>
+                  <button
+                    className="btn danger"
+                    title="Delete uploaded data (database & media)"
+                    disabled={busyDeleteId === s.id}
+                    onClick={() => removeSubmission(s)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               ),
             },
           ]}

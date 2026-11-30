@@ -10,12 +10,15 @@ from datetime import datetime
 import pandas as pd
 from fastapi import HTTPException, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.service.carbon_svc.carbon import recompute_and_save_all_emissions
 from app.api.service.submission_svc.fields import (
     FIELD_KEYS, FIELDS, INTEGER_KEYS, REQUIRED_FOR_NEW_VILLAGE, record_rows, with_derived,
+)
+from app.api.service.submission_svc.media_store import (
+    remove_uploaded_entry, revert_or_delete_uploaded_village, save_uploaded_entry,
 )
 from app.database.crud.location.async_crud import Location_crud
 from app.database.crud.user.async_crud import Submission_crud
@@ -196,6 +199,27 @@ class submission_svc:
         submission.reviewed_by, submission.reviewed_at = admin.id, datetime.now()
         await db.flush()
         recalculated = await recompute_and_save_all_emissions(db, year=DEFAULT_YEAR)
+
+        village_row = (await db.execute(
+            select(
+                Village.village_code, Village.village_name, Village.block_name, Village.subdistrict,
+                Village.district, Village.state, Village.latitude, Village.longitude, Village.data_status,
+            ).where(Village.id == village_id)
+        )).mappings().one()
+        submitter_name = (await db.scalar(select(User.username).where(User.id == submission.submitted_by))) if submission.submitted_by else None
+        await save_uploaded_entry(
+            village=dict(village_row),
+            values=dict(submission.values),
+            full_values=values,
+            year=DEFAULT_YEAR,
+            submission_id=submission.id,
+            source=submission.source,
+            submitted_by=submitter_name,
+            reviewed_by=admin.username,
+            reviewed_at=submission.reviewed_at.isoformat() if submission.reviewed_at else None,
+            review_comment=comment,
+        )
+
         from app.api.service.chat_svc.knowledge import knowledge_base
         knowledge_base.built_at = 0.0  # refresh RAG stats after Pradhan update
         return recalculated
@@ -211,3 +235,24 @@ class submission_svc:
         if submission.village_code != user.village_code:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This submission is not for your village")
         await db.delete(submission)
+
+    async def delete_submission(db: AsyncSession, submission_id: int) -> dict:
+        """Admin delete: removes a submission from DB and (if approved) reverts/deletes village data from both DB & media."""
+        submission = await db.get(DataSubmission, submission_id)
+        if not submission:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Submission {submission_id} not found")
+        code = submission.village_code
+        was_approved = submission.status == STATUS_APPROVED
+        await db.delete(submission)
+
+        action = "removed_submission"
+        recalculated = 0
+        if was_approved:
+            await db.flush()
+            action = await revert_or_delete_uploaded_village(db, code, year=DEFAULT_YEAR)
+            await db.flush()
+            await remove_uploaded_entry(code, year=DEFAULT_YEAR)
+            recalculated = await recompute_and_save_all_emissions(db, year=DEFAULT_YEAR)
+            from app.api.service.chat_svc.knowledge import knowledge_base
+            knowledge_base.built_at = 0.0
+        return {"village_code": code, "action": action, "villages_recalculated": recalculated}

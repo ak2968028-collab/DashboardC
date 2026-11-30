@@ -162,21 +162,23 @@ export const reportPdfUrl = (code: string) => `/api/villages/${code}/report.pdf`
 export const advancedReportUrl = (code: string) => `/api/villages/${code}/report-advanced.pdf`;
 export const villageCsvUrl = (code: string) => `/api/villages/${code}/export.csv`;
 
-// ---------- Census locations (public) ----------
+// ---------- Census locations (public; pass withData=true for dashboard filters with survey data) ----------
 export const useSurveyFields = () =>
   useSWR<SurveyField[]>("/api/survey-fields", fetcher, { revalidateOnFocus: false });
-export const useStates = () => useSWR<State[]>("/api/locations/states", fetcher, { revalidateOnFocus: false });
-export const useDistricts = (state: number | null) =>
-  useSWR<District[]>(state ? `/api/locations/districts?state_code=${state}` : null, fetcher, { revalidateOnFocus: false });
-export const useSubdistricts = (district: number | null) =>
-  useSWR<Subdistrict[]>(district ? `/api/locations/subdistricts?district_code=${district}` : null, fetcher,
+export const useStates = (withData = false) =>
+  useSWR<State[]>(`/api/locations/states?with_data=${withData}`, fetcher, { revalidateOnFocus: false });
+export const useDistricts = (state: number | null, withData = false) =>
+  useSWR<District[]>(state ? `/api/locations/districts?state_code=${state}&with_data=${withData}` : null, fetcher,
     { revalidateOnFocus: false });
-export const useCensusVillages = (subdistrict: number | null) =>
-  useSWR<CensusVillage[]>(subdistrict ? `/api/locations/villages?subdistrict_code=${subdistrict}` : null, fetcher,
+export const useSubdistricts = (district: number | null, withData = false) =>
+  useSWR<Subdistrict[]>(district ? `/api/locations/subdistricts?district_code=${district}&with_data=${withData}` : null, fetcher,
+    { revalidateOnFocus: false });
+export const useCensusVillages = (subdistrict: number | null, withData = false) =>
+  useSWR<CensusVillage[]>(subdistrict ? `/api/locations/villages?subdistrict_code=${subdistrict}&with_data=${withData}` : null, fetcher,
     { revalidateOnFocus: false });
 /** Census villages of one district (every sub-district). */
-export const useDistrictCensusVillages = (district: number | null) =>
-  useSWR<CensusVillage[]>(district ? `/api/locations/villages?district_code=${district}` : null, fetcher,
+export const useDistrictCensusVillages = (district: number | null, withData = false) =>
+  useSWR<CensusVillage[]>(district ? `/api/locations/villages?district_code=${district}&with_data=${withData}` : null, fetcher,
     { revalidateOnFocus: false });
 /** One census village with its State > District > Sub-district codes (404 for villages not in the census list). */
 export const fetchCensusVillage = (code: string) => fetcher<CensusVillageDetails>(`/api/locations/villages/${code}`);

@@ -121,12 +121,31 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, [restored, stateCode, districtCode, subdistrictCode, selectedCode, showCodes, year]);
 
-  const { data: states = [] } = useStates();
-  const { data: districts = [] } = useDistricts(stateCode);
-  const { data: subdistricts = [] } = useSubdistricts(districtCode);
-  const subVillages = useCensusVillages(subdistrictCode);
-  const districtVillages = useDistrictCensusVillages(subdistrictCode ? null : districtCode);
+  const { data: states = [] } = useStates(true);
+  const { data: districts = [] } = useDistricts(stateCode, true);
+  const { data: subdistricts = [] } = useSubdistricts(districtCode, true);
+  const subVillages = useCensusVillages(subdistrictCode, true);
+  const districtVillages = useDistrictCensusVillages(subdistrictCode ? null : districtCode, true);
   const census = subdistrictCode ? subVillages : districtVillages;
+
+  // Keep State / District / Sub-district pointed at locations that actually have data.
+  useEffect(() => {
+    if (states.length && (stateCode === null || !states.some((s) => s.state_code === stateCode))) {
+      setState(states[0].state_code);
+    }
+  }, [states, stateCode]);
+
+  useEffect(() => {
+    if (districts.length && (districtCode === null || !districts.some((d) => d.district_code === districtCode))) {
+      setDistrict(districts[0].district_code);
+    }
+  }, [districts, districtCode]);
+
+  useEffect(() => {
+    if (subdistrictCode !== null && subdistricts.length && !subdistricts.some((s) => s.subdistrict_code === subdistrictCode)) {
+      setSubdistrict(null);
+    }
+  }, [subdistricts, subdistrictCode]);
 
   const districtName = districts.find((d) => d.district_code === districtCode)?.district_name;
   const subdistrictName = subdistricts.find((s) => s.subdistrict_code === subdistrictCode)?.subdistrict_name;
@@ -142,20 +161,19 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       || (same(v.district, districtName) && (!subdistrictCode || same(v.subdistrict, subdistrictName))));
   }, [allVillages, censusCodes, districtCode, districtName, subdistrictCode, subdistrictName]);
 
+  // Only list villages that actually have data on the dashboard (including newly approved/imported villages).
   const placeOptions = useMemo<PlaceOption[]>(() => {
     if (!districtCode) return [];
-    const byCode = new Map(allVillages.map((v) => [v.village_code, v]));
-    const options: PlaceOption[] = (census.data ?? []).map((c) => ({
-      village_code: c.village_code, village_name: c.village_name, population_2011: c.population_2011,
-      survey: byCode.get(c.village_code),
-    }));
-    for (const v of filteredVillages) {
-      if (!censusCodes.has(v.village_code)) {
-        options.push({ village_code: v.village_code, village_name: v.village_name, population_2011: null, survey: v });
-      }
-    }
-    return options.sort((a, b) => a.village_name.localeCompare(b.village_name));
-  }, [allVillages, census.data, censusCodes, districtCode, filteredVillages]);
+    const popByCode = new Map((census.data ?? []).map((c) => [c.village_code, c.population_2011]));
+    return filteredVillages
+      .map((v) => ({
+        village_code: v.village_code,
+        village_name: v.village_name,
+        population_2011: popByCode.get(v.village_code) ?? null,
+        survey: v,
+      }))
+      .sort((a, b) => a.village_name.localeCompare(b.village_name));
+  }, [census.data, districtCode, filteredVillages]);
 
   // Keep the selected village inside the chosen area (preferring one with survey data) once its list has loaded.
   const effectiveCode = useMemo(() => {

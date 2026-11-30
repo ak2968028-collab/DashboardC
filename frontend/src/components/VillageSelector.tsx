@@ -368,7 +368,7 @@ function PlaceCombobox({ inputRef }: { inputRef: RefObject<HTMLInputElement | nu
             <span>
               {query
                 ? `${rows.length.toLocaleString()} match${rows.length === 1 ? "" : "es"}`
-                : `${placeOptions.length.toLocaleString()} villages · ${surveyedCount.toLocaleString()} with survey data`}
+                : `${placeOptions.length.toLocaleString()} villages with data`}
             </span>
             {surveyedCount > 0 && <span className="combo-legend"><span className="legend-swatch" /> kg CO₂e per person</span>}
           </div>

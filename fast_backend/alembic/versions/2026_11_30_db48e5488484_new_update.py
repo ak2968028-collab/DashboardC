@@ -1,8 +1,8 @@
 """new update
 
-Revision ID: a5814f48ca1d
+Revision ID: db48e5488484
 Revises: 
-Create Date: 2026-11-30 11:43:45.860930
+Create Date: 2026-11-30 12:05:29.047660
 
 """
 from typing import Sequence, Union
@@ -14,7 +14,7 @@ from geoalchemy2 import Geometry
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = 'a5814f48ca1d'
+revision: str = 'db48e5488484'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

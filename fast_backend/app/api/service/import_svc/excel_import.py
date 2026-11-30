@@ -2,17 +2,22 @@
 # app/api/service/import_svc/excel_import.py
 # Survey Excel import (API upload) and row validation shared with the loader scripts
 # ====================================================================
+from datetime import datetime
 import io
 
 import pandas as pd
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.service.submission_svc.fields import FIELD_KEYS
+from app.api.service.submission_svc.media_store import save_uploaded_entry
 from app.database.crud.village.async_crud import Village_crud, Village_record_crud
 from app.database.models import (
-    DEFAULT_YEAR, Demographics, EnergyConsumption, LandUse, LivestockPopulation, TransportActivity,
-    WasteManagement, WaterResources,
+    CensusVillage, DEFAULT_YEAR, DataSubmission, Demographics, EnergyConsumption, LandUse, LivestockPopulation,
+    TransportActivity, WasteManagement, WaterResources,
 )
+from app.database.models.user import STATUS_APPROVED
 
 REQUIRED_COLUMNS = ['village_code', 'village_name', 'block_name', 'total_residents', 'total_area_ha']
 
@@ -25,19 +30,26 @@ def _clean_int(val, default: int = 0) -> int:
     return default if val is None or pd.isna(val) else int(float(val))
 
 
+def _clean_str(val, default: str = "") -> str:
+    if val is None or pd.isna(val):
+        return default
+    text = str(val).strip()
+    return text or default
+
+
 def parse_village_row(row, year: int = DEFAULT_YEAR) -> tuple[dict, dict, str | None]:
     """Validates one Excel row; returns (village core, {model: record}, warning)."""
-    vcode = str(row['village_code']).strip()
-    vname = str(row['village_name']).strip()
+    vcode = _clean_str(row['village_code'])
+    vname = _clean_str(row['village_name'])
     row_year = _clean_int(row.get('year'), year)
     village = {
         'village_code': vcode,
         'village_name': vname,
-        'block_name': str(row['block_name']).strip(),
-        'subdistrict': str(row.get('subdistrict') or 'Varanasi').strip(),
-        'district': str(row.get('district') or 'Varanasi').strip(),
-        'state': str(row.get('state') or 'Uttar Pradesh').strip(),
-        'data_status': str(row.get('data_status') or 'BASELINE_SURVEY_DATA').strip(),
+        'block_name': _clean_str(row['block_name']),
+        'subdistrict': _clean_str(row.get('subdistrict'), 'Varanasi'),
+        'district': _clean_str(row.get('district'), 'Varanasi'),
+        'state': _clean_str(row.get('state'), 'Uttar Pradesh'),
+        'data_status': _clean_str(row.get('data_status'), 'BASELINE_SURVEY_DATA'),
         'latitude': _clean_float(row.get('latitude'), 25.3),
         'longitude': _clean_float(row.get('longitude'), 82.9),
     }
@@ -98,10 +110,17 @@ def parse_village_row(row, year: int = DEFAULT_YEAR) -> tuple[dict, dict, str | 
     return village, records, warning
 
 
-async def import_village_excel(db: AsyncSession, excel: str | bytes, year: int = DEFAULT_YEAR):
+async def import_village_excel(
+    db: AsyncSession,
+    excel: str | bytes,
+    year: int = DEFAULT_YEAR,
+    admin_user_id: int | None = None,
+    admin_username: str | None = None,
+    persist_to_media: bool = True,
+):
     """
     Imports Excel survey data (file path or file bytes) into the normalized village tables.
-    Performs data integrity and range validation.
+    Performs data integrity and range validation, and persists admin imports to media.
     """
     source = io.BytesIO(excel) if isinstance(excel, bytes) else excel
     df = await run_in_threadpool(pd.read_excel, source)
@@ -109,18 +128,50 @@ async def import_village_excel(db: AsyncSession, excel: str | bytes, year: int =
     if missing:
         raise ValueError(f"Missing mandatory columns in Excel: {missing}")
 
+    census_codes = set((await db.execute(select(CensusVillage.village_code))).scalars())
     report = {'total_rows': len(df), 'inserted': 0, 'updated': 0, 'warnings': []}
     village_crud = Village_crud(db)
     record_rows = {}
+    persisted_entries = []
     for _, row in df.iterrows():
         village, records, warning = parse_village_row(row, year=year)
         if warning:
             report['warnings'].append(warning)
         village_id, inserted = await village_crud.upsert_village(village)
         report['inserted' if inserted else 'updated'] += 1
+        merged_values = {}
         for model, record in records.items():
             record_rows.setdefault(model, []).append({'village_id': village_id, **record})
+            merged_values.update({k: v for k, v in record.items() if k in FIELD_KEYS and v is not None})
+        persisted_entries.append((village, merged_values, int(records[Demographics]['year'])))
 
     for model, rows in record_rows.items():
         await Village_record_crud(db, model).upsert(rows)
+
+    if persist_to_media:
+        now_dt = datetime.now()
+        for village, merged_values, row_year in persisted_entries:
+            code = village['village_code']
+            if code in census_codes:
+                db.add(DataSubmission(
+                    village_code=code,
+                    submitted_by=admin_user_id,
+                    source="excel",
+                    values=merged_values,
+                    status=STATUS_APPROVED,
+                    review_comment="Bulk Excel import by admin",
+                    reviewed_by=admin_user_id,
+                    reviewed_at=now_dt,
+                ))
+            await save_uploaded_entry(
+                village=village,
+                values=merged_values,
+                full_values=merged_values,
+                year=row_year,
+                source="excel",
+                submitted_by=admin_username,
+                reviewed_by=admin_username,
+                reviewed_at=now_dt.isoformat(),
+                review_comment="Bulk Excel import by admin",
+            )
     return report

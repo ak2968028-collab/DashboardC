@@ -97,3 +97,9 @@ async def reject_submission(db: db_write, admin: admin_user, submission_id: int,
     await submission_svc.reject(db, admin, submission_id, body.comment.strip())
     await db.flush()
     return await submission_svc.get_submission(db, submission_id)
+
+
+@router.delete("/submissions/{submission_id}")
+async def delete_submission(db: db_write, _: admin_user, submission_id: int):
+    """Deletes a submission (and if approved, deletes/reverts its uploaded village data in both DB and media)."""
+    return await submission_svc.delete_submission(db, submission_id)

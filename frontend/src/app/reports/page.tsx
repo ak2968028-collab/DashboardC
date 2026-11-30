@@ -35,7 +35,7 @@ export default function BasicReportPage() {
                   <FileSpreadsheet size={16} /> Export village record (CSV)
                 </a>
                 <Link className="btn block" href="/reports/advanced">
-                  <FileChartColumn size={16} /> Advanced Report (Pradhan login)
+                  <FileChartColumn size={16} /> Advanced Report (Admin &amp; Supervisor login)
                 </Link>
                 <p className="caption">Choose another village with the selector above. 2 pages, A4, with maps and charts.</p>
               </div>

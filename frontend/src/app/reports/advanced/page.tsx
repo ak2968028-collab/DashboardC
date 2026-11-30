@@ -16,10 +16,10 @@ export default function AdvancedReportPage() {
     <>
       <PageTitle>📊 Advanced Village Report</PageTitle>
       <p>
-        A detailed planning PDF for the <b>Pradhan and Gram Panchayat</b>. Its purpose is to help the village
-        <b> plan</b> (which sources to tackle first in the Gram Panchayat Development Plan), <b>compare</b> itself with
-        its block and the district, <b>act</b> (savings from realistic cuts, practical actions and schemes) and
-        <b> track</b> progress after updating the survey data on the dashboard.
+        A detailed planning PDF accessible only to <b>Admin and Supervisor (Pradhan)</b> accounts after login.
+        Its purpose is to help the village <b>plan</b> (which sources to tackle first in the Gram Panchayat Development Plan),{" "}
+        <b>compare</b> itself with its block and the district, <b>act</b> (savings from realistic cuts, practical actions and schemes) and{" "}
+        <b>track</b> progress after updating the survey data on the dashboard.
       </p>
       {!ready ? (
         <CarbonLoader label="Checking login…" />
@@ -27,9 +27,9 @@ export default function AdvancedReportPage() {
         <WithVillage>{(v) => <Download village={v} />}</WithVillage>
       ) : (
         <Alert kind="info">
-          <Lock size={14} /> The Advanced Report is available to <b>village Pradhans</b> (and the admin) after logging in.
-          Everyone can download the <Link href="/reports">Basic Report</Link>.
-          <Link href="/login" className="btn primary" style={{ marginLeft: 8 }}><LogIn size={16} /> Pradhan login</Link>
+          <Lock size={14} /> Only <b>Admin</b> and <b>Supervisor</b> login can access the Advanced Report.
+          The <Link href="/reports">Basic Report</Link> is open for all.
+          <Link href="/login" className="btn primary" style={{ marginLeft: 8 }}><LogIn size={16} /> Admin / Supervisor login</Link>
         </Alert>
       )}
       <h5 className="card-title section-gap">What is in each report</h5>

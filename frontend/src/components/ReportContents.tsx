@@ -48,10 +48,10 @@ export function ReportComparison({ highlight }: { highlight: "basic" | "advanced
           ))}
           <tr>
             <td><b>Who can download</b></td>
-            <td>Basic is free for everyone. Advanced needs a Pradhan (or admin) login.</td>
-            <td className={highlight === "basic" ? "hl" : undefined}>Everyone</td>
+            <td>Basic report is free for all users. Advanced report requires Admin or Supervisor login.</td>
+            <td className={highlight === "basic" ? "hl" : undefined}>All users (Public)</td>
             <td className={highlight === "advanced" ? "hl" : undefined}>
-              <span className="nowrap"><Lock size={13} /> <Link href="/login">Pradhan login</Link></span>
+              <span className="nowrap"><Lock size={13} /> <Link href="/login">Admin &amp; Supervisor</Link></span>
             </td>
           </tr>
         </tbody>
