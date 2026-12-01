@@ -1,16 +1,20 @@
 from datetime import datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.service.auth_svc.security import create_access_token, hash_password, verify_password
+from app.api.service.carbon_svc.carbon import recompute_and_save_all_emissions
+from app.api.service.submission_svc.media_store import (
+    is_baseline_village, remove_uploaded_entry, revert_or_delete_uploaded_village,
+)
 from app.database.crud.location.async_crud import Location_crud
 from app.database.crud.user.async_crud import Certificate_crud, User_crud
-from app.database.models import DataSubmission, User
+from app.database.models import DEFAULT_YEAR, DataSubmission, User
 from app.database.models.user import (
-    ROLE_SUPERVISOR, VERIFY_DONE, VERIFY_NONE, VERIFY_PENDING, VERIFY_REJECTED,
+    ROLE_SUPERVISOR, STATUS_APPROVED, VERIFY_DONE, VERIFY_NONE, VERIFY_PENDING, VERIFY_REJECTED,
 )
 
 MAX_CERTIFICATE_BYTES = 5 * 1024 * 1024
@@ -117,15 +121,40 @@ class user_svc:
         return await user_svc.get_user(db, user.id)
 
     async def delete_user(db: AsyncSession, admin: User, user_id: int, delete_submissions: bool = False) -> str:
-        """Deletes the account (and, if asked, the submissions it made); returns its username."""
+        """Deletes the account (and, if asked, all submissions & uploaded village data in DB + media)."""
         user = await db.get(User, user_id)
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User {user_id} not found")
         if user.id == admin.id:
             raise _conflict("You cannot delete your own account")
+
+        affected_codes: set[str] = set()
         if delete_submissions:
+            sub_rows = (await db.execute(
+                select(DataSubmission.village_code, DataSubmission.status)
+                .where(DataSubmission.submitted_by == user.id)
+            )).all()
+            affected_codes.update(code for code, st in sub_rows if st == STATUS_APPROVED)
+            if user.village_code:
+                affected_codes.add(user.village_code)
             await db.execute(delete(DataSubmission).where(DataSubmission.submitted_by == user.id))
+
         await db.delete(user)
+
+        if delete_submissions and affected_codes:
+            await db.flush()
+            touched = False
+            for code in affected_codes:
+                removed_count = await remove_uploaded_entry(code, year=DEFAULT_YEAR)
+                if removed_count > 0 or not is_baseline_village(code):
+                    await revert_or_delete_uploaded_village(db, code, year=DEFAULT_YEAR)
+                    touched = True
+            if touched:
+                await db.flush()
+                await recompute_and_save_all_emissions(db, year=DEFAULT_YEAR)
+                from app.api.service.chat_svc.knowledge import knowledge_base
+                knowledge_base.built_at = 0.0
+
         return user.username
 
     async def select_village(db: AsyncSession, supervisor: User, village_code: str,

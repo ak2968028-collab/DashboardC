@@ -186,6 +186,15 @@ def _read_baseline_rows_sync(village_code: str, year: int) -> tuple[dict | None,
     return village_row, records
 
 
+def is_baseline_village(village_code: str) -> bool:
+    """True if `village_code` exists in the base media/data/raw/villages.csv dataset."""
+    villages_csv = RAW_DIR / "villages.csv"
+    if not villages_csv.exists():
+        return False
+    with villages_csv.open(newline="", encoding="utf-8") as f:
+        return any((row.get("village_code") or "").strip() == str(village_code) for row in csv.DictReader(f))
+
+
 async def revert_or_delete_uploaded_village(db: AsyncSession, village_code: str, year: int = DEFAULT_YEAR) -> str:
     """Deletes a newly uploaded village from PostgreSQL, or restores a baseline village from data/raw/*.csv."""
     village_row, baseline_records = await run_in_threadpool(_read_baseline_rows_sync, village_code, year)

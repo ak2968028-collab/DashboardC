@@ -378,7 +378,7 @@ function Users({ admin }: { admin: User }) {
     );
     if (ok) {
       setDeleting(null);
-      if (withSubmissions) refreshAll();
+      if (withSubmissions) await refreshAll();
     }
   }
 
@@ -466,21 +466,23 @@ function DeleteUser({ user, onCancel, onConfirm }: { user: User; onCancel: () =>
         </div>
         <p className="modal-text">The account will be removed and they will no longer be able to log in. This cannot be undone.</p>
 
-        <label className={`modal-check ${withSubs ? "on" : ""} ${!mine.length ? "disabled" : ""}`}>
-          <input type="checkbox" checked={withSubs} disabled={!mine.length || busy} onChange={(e) => setWithSubs(e.target.checked)} />
+        <label className={`modal-check ${withSubs ? "on" : ""} ${!mine.length && !user.village_code ? "disabled" : ""}`}>
+          <input type="checkbox" checked={withSubs} disabled={(!mine.length && !user.village_code) || busy} onChange={(e) => setWithSubs(e.target.checked)} />
           <span>
-            <b>Also delete their past submissions</b>
+            <b>Also delete their uploaded &amp; approved village data</b>
             <small>
               {isLoading ? "Counting submissions…" : mine.length
                 ? `${mine.length} submission${mine.length === 1 ? "" : "s"}: ${count("pending")} pending, ${count("approved")} approved, ${count("rejected")} rejected.`
-                : "This account has no submissions."}
+                : user.village_code
+                  ? `Will also remove any approved uploads for ${user.village_name || user.village_code}.`
+                  : "This account has no submissions."}
             </small>
           </span>
         </label>
         <p className="modal-note">
           {withSubs
-            ? "Submission records will be deleted. Values already approved stay on the dashboard; pending ones will never be reviewed."
-            : "Submission records are kept for the audit trail and shown without a submitter."}
+            ? "Submissions and approved village uploads from this account will be deleted (or reverted to baseline) from both the database and media backup."
+            : "Submission audit records are kept for the audit trail (without a submitter), and approved dashboard data stays intact."}
         </p>
 
         <div className="modal-actions">
