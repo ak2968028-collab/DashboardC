@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import type { FeatureCollection } from "geojson";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  Bot, Download, ExternalLink, FileText, Layers, Loader2, Map as MapIcon,
-  Maximize2, Minimize2, Paperclip, PenLine, Send, Square, Trash2, User, Wrench, X,
+  ArrowUpRight, BarChart3, BookOpen, Bot, Check, Copy, Download, ExternalLink, FileText,
+  Layers, Loader2, Map as MapIcon, Maximize2, Minimize2, Paperclip, PenLine, RotateCcw,
+  Send, Sparkles, Square, Trash2, User, Wrench, X,
 } from "lucide-react";
 import { DonutChart, SimpleBarChart } from "@/components/charts";
 import { CarbonLoader, DataTable } from "@/components/ui";
@@ -34,15 +36,61 @@ interface Message {
   pending?: boolean;
 }
 
-const EXAMPLES = [
-  "Which 10 villages have the highest total emissions?",
-  "Show the livestock emission raster",
-  "Map per capita emissions in Pindra block",
-  "How are livestock emissions calculated?",
-  "Give me an overview of Varanasi district",
-  "Compare emissions of Chakadhiya and Dhanejpattee",
-  "Attach a boundary file (📎) or draw on the map, then ask: total emissions inside my area?",
-  "Make a PDF report of the district with a thematic map of per capita emissions",
+type PromptCategory = "villages" | "maps" | "methods" | "reports";
+const PROMPT_GROUPS: { key: PromptCategory; label: string; prompts: { title: string; q: string }[] }[] = [
+  {
+    key: "villages",
+    label: "Villages",
+    prompts: [
+      { title: "Top 10 emitters", q: "Which 10 villages have the highest total emissions?" },
+      { title: "District overview", q: "Give me an overview of Varanasi district emissions" },
+      { title: "Compare 2 villages", q: "Compare emissions of Chakadhiya and Dhanejpattee" },
+      { title: "2024 vs 2025 vs 2026", q: "How do district emissions change from 2024 to 2026?" },
+    ],
+  },
+  {
+    key: "maps",
+    label: "Maps & GIS",
+    prompts: [
+      { title: "Livestock raster", q: "Show the livestock emission raster" },
+      { title: "Pindra per-capita", q: "Map per capita emissions in Pindra block" },
+      { title: "Firewood hotspots", q: "Map firewood emissions across Varanasi villages" },
+      { title: "Built-up & LULC", q: "Show land use built-up & LULC layer details" },
+    ],
+  },
+  {
+    key: "methods",
+    label: "Methodology",
+    prompts: [
+      { title: "Livestock formula", q: "How are cattle, buffalo, goat, and sheep emissions calculated?" },
+      { title: "2026 LPG (10 mo)", q: "Why does 2026 LPG cover 10 months instead of 12?" },
+      { title: "Grid electricity EF", q: "What emission factors are used for electricity and CEA baseline?" },
+      { title: "Data provenance", q: "What original datasets and PDF methodologies back this dashboard?" },
+    ],
+  },
+  {
+    key: "reports",
+    label: "Reports",
+    prompts: [
+      { title: "District PDF map", q: "Make a PDF report of the district with a thematic map of per capita emissions" },
+      { title: "Block ranking table", q: "Rank all Varanasi blocks by total CO2e emissions" },
+      { title: "Clean tech impact", q: "What mitigation options cut village emissions fastest?" },
+      { title: "Research citations", q: "Which research papers in the library support biochar and clean cooking?" },
+    ],
+  },
+];
+
+const FOLLOWUPS_DEFAULT = [
+  "Show this on map",
+  "Break down by sector",
+  "Compare top 5 blocks",
+  "Cite methodology PDF",
+];
+
+const FOLLOWUPS_AREA = [
+  "Total emissions inside my area",
+  "Thematic map of livestock for my area",
+  "Clip population raster to my area",
 ];
 
 let nextId = 1;
@@ -155,10 +203,25 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
   const [areaFromDrawing, setAreaFromDrawing] = useState(false);
   const [clearDrawKey, setClearDrawKey] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [promptTab, setPromptTab] = useState<PromptCategory>("villages");
+  const [copiedId, setCopiedId] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { data: status } = useModelStatus();
+
+  function copyAnswer(id: number, text: string) {
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+    }).catch(() => {});
+  }
+
+  function retryLast(msgId: number) {
+    const idx = messages.findIndex((m) => m.id === msgId);
+    const prevUser = [...messages.slice(0, idx)].reverse().find((m) => m.role === "user");
+    if (prevUser) send(prevUser.text);
+  }
 
   // /assistant?q=... asks a question straight away (links from other pages).
   const askedFromUrl = useRef(false);
@@ -285,18 +348,19 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
   };
 
   const offline = status && (!status.online || status.model_available === false);
-  const examples = isPopup ? EXAMPLES.slice(0, 5) : EXAMPLES;
+  const activeGroup = PROMPT_GROUPS.find((g) => g.key === promptTab) ?? PROMPT_GROUPS[0];
+  const quickChips = area ? FOLLOWUPS_AREA : FOLLOWUPS_DEFAULT;
   const mapKey = mapVisual ? `${mapVisual.title}|${mapVisual.raster?.layer ?? ""}|${mapVisual.highlight.join(",")}` : "none";
 
   const chatPanel = (
     <section className={`chat-panel ${isPopup ? "is-popup" : ""}`}>
       <header className="chat-head">
-        <Bot size={18} />
+        <span className="chat-head-bot"><Bot size={16} /></span>
         <div className="chat-head-title">
-          <b>{isPopup ? "AI Carbon Assistant" : "Ask about villages, emissions & map layers"}</b>
+          <b>{isPopup ? "Carbon AI Assistant" : "Ask about villages, emissions & map layers"}</b>
           <small className={`chat-model ${offline ? "off" : status ? "on" : ""}`}>
-            {!status ? "Checking model…" : !status.online ? `Model offline (${status.url})`
-              : status.model_available === false ? `${status.model} is not pulled on Ollama` : `${status.model} · local Ollama`}
+            {!status ? "Checking…" : !status.online ? `Offline (${status.url})`
+              : status.model_available === false ? `${status.model} missing` : status.model}
           </small>
         </div>
         <div className="chat-head-actions">
@@ -307,8 +371,13 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
               onClick={() => setShowPopupMap((v) => !v)}
               title={showPopupMap ? "Hide map panel" : "Show interactive map"}
             >
-              <MapIcon size={16} />
+              <MapIcon size={15} />
             </button>
+          )}
+          {isPopup && (
+            <Link href="/assistant" className="chat-head-btn" title="Open full AI workbench" onClick={onClose}>
+              <ArrowUpRight size={15} />
+            </Link>
           )}
           {messages.length > 0 && (
             <button
@@ -318,7 +387,7 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
               disabled={busy}
               title="Clear conversation"
             >
-              <Trash2 size={16} />
+              <Trash2 size={15} />
             </button>
           )}
           {isPopup && onToggleExpand && (
@@ -326,14 +395,14 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
               type="button"
               className="chat-head-btn"
               onClick={onToggleExpand}
-              title={expanded ? "Compact view" : "Expand assistant"}
+              title={expanded ? "Compact box" : "Expand assistant"}
             >
-              {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
           )}
           {isPopup && onClose && (
-            <button type="button" className="chat-head-btn" onClick={onClose} title="Close assistant">
-              <X size={16} />
+            <button type="button" className="chat-head-btn" onClick={onClose} title="Minimize">
+              <X size={15} />
             </button>
           )}
         </div>
@@ -348,20 +417,46 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
       <div className="chat-list" ref={listRef}>
         {messages.length === 0 && (
           <div className="chat-empty">
-            <p>Ask questions from the dashboard database and methodology — answers come with maps, emission rasters and charts.</p>
-            <div className="chat-examples">
-              {examples.map((q) => <button key={q} type="button" className="btn" onClick={() => send(q)} disabled={busy}>{q}</button>)}
+            <div className="chat-welcome-hero">
+              <Sparkles size={14} />
+              <span>AI Carbon Assistant · 2024–2026 Data &amp; PDFs</span>
+            </div>
+            <div className="chat-topic-tabs" role="tablist" aria-label="Prompt categories">
+              {PROMPT_GROUPS.map((g) => (
+                <button
+                  key={g.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={promptTab === g.key}
+                  className={`chat-topic-tab ${promptTab === g.key ? "active" : ""}`}
+                  onClick={() => setPromptTab(g.key)}
+                >
+                  {g.key === "villages" && <BarChart3 size={12} />}
+                  {g.key === "maps" && <MapIcon size={12} />}
+                  {g.key === "methods" && <BookOpen size={12} />}
+                  {g.key === "reports" && <FileText size={12} />}
+                  <span>{g.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="chat-prompt-grid">
+              {activeGroup.prompts.map((p) => (
+                <button key={p.q} type="button" className="chat-prompt-card" onClick={() => send(p.q)} disabled={busy}>
+                  <b>{p.title}</b>
+                  <small>{p.q}</small>
+                </button>
+              ))}
             </div>
           </div>
         )}
         {messages.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role}`}>
-            <div className="chat-avatar">{m.role === "user" ? <User size={15} /> : <Bot size={15} />}</div>
+            <div className="chat-avatar">{m.role === "user" ? <User size={14} /> : <Bot size={14} />}</div>
             <div className="chat-bubble">
               {m.tools.length > 0 && (
                 <div className="chat-tools">
                   {m.tools.map((t, i) => (
-                    <span key={i} title={JSON.stringify(t.args)}><Wrench size={11} /> {t.name.replace(/_/g, " ")}</span>
+                    <span key={i} title={JSON.stringify(t.args)}><Wrench size={10} /> {t.name.replace(/_/g, " ")}</span>
                   ))}
                 </div>
               )}
@@ -370,8 +465,28 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
               {m.visuals.map((v, i) => (
                 <VisualView key={i} v={v} onMap={openMapVisual} active={v === mapVisual} />
               ))}
-              {m.sources.length > 0 && (
-                <div className="chat-sources">Sources: {m.sources.map((s) => s.title).join(" · ")}</div>
+              {m.role === "assistant" && !m.pending && (m.text || m.sources.length > 0 || m.error) && (
+                <div className="chat-msg-foot">
+                  {m.sources.length > 0 && (
+                    <div className="chat-sources">
+                      {m.sources.slice(0, 3).map((s) => (
+                        <span key={s.title} className="chat-src-pill" title={s.source}>{s.title}</span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="chat-msg-actions">
+                    {m.text && (
+                      <button type="button" className="chat-mini-act" onClick={() => copyAnswer(m.id, m.text)} title="Copy answer">
+                        {copiedId === m.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy</>}
+                      </button>
+                    )}
+                    {m.error && (
+                      <button type="button" className="chat-mini-act" onClick={() => retryLast(m.id)} title="Retry question">
+                        <RotateCcw size={11} /> Retry
+                      </button>
+                    )}
+                  </div>
+                </div>
               )}
               {m.error && <div className="alert error">{m.error}</div>}
             </div>
@@ -379,15 +494,24 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
         ))}
       </div>
 
+      {messages.length > 0 && !busy && (
+        <div className="chat-followup-bar" aria-label="Suggested follow-ups">
+          {quickChips.map((chip) => (
+            <button key={chip} type="button" className="chat-followup-chip" onClick={() => send(chip)}>
+              {chip}
+            </button>
+          ))}
+        </div>
+      )}
+
       {area && (
         <div className="chat-area-chip">
-          {areaFromDrawing ? <PenLine size={13} /> : <Paperclip size={13} />}
+          {areaFromDrawing ? <PenLine size={12} /> : <Paperclip size={12} />}
           <span>
-            <b>{area.name}</b> · {fmt(area.area_ha)} ha · {area.features} feature{area.features === 1 ? "" : "s"}
-            {area.buffered_m ? ` (points/lines buffered ${area.buffered_m} m)` : ""}
-            {area.inside_district_pct < 99 ? ` · ${fmt(area.inside_district_pct)}% inside district` : ""}
+            <b>{area.name}</b> · {fmt(area.area_ha)} ha ({area.features})
+            {area.buffered_m ? ` · +${area.buffered_m}m` : ""}
           </span>
-          <button type="button" onClick={removeArea} title="Remove the area" disabled={busy}><X size={13} /></button>
+          <button type="button" onClick={removeArea} title="Remove the area" disabled={busy}><X size={12} /></button>
         </div>
       )}
       <form className="chat-input" onSubmit={onSubmit}>
@@ -397,22 +521,21 @@ export function AssistantChat({ variant = "page", expanded = false, onToggleExpa
           if (f) attach(f);
         }} />
         <button type="button" className="btn chat-attach" onClick={() => fileRef.current?.click()} disabled={busy || uploading}
-          title="Attach a vector file to clip data and rasters to (GeoJSON, KML/KMZ, zipped shapefile, GeoPackage)">
-          {uploading ? <Loader2 size={16} className="spin" /> : <Paperclip size={16} />}
+          title="Attach boundary file (GeoJSON, KML/KMZ, ZIP shapefile, GeoPackage)">
+          {uploading ? <Loader2 size={15} className="spin" /> : <Paperclip size={15} />}
         </button>
         <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
-          placeholder={area ? `Ask about ${area.name}, e.g. thematic map of per capita emissions, clip the population raster`
-            : "e.g. Which villages in Pindra emit most from firewood?"}
-          rows={2}
+          placeholder={area ? `Ask about ${area.name}…` : "Ask about villages, sectors, maps or PDFs…"}
+          rows={1}
           maxLength={2000}
         />
         {busy ? (
-          <button type="button" className="btn" onClick={() => abortRef.current?.abort()} title="Stop"><Square size={16} /></button>
+          <button type="button" className="btn chat-send-btn" onClick={() => abortRef.current?.abort()} title="Stop"><Square size={15} /></button>
         ) : (
-          <button type="submit" className="btn primary" disabled={!input.trim()} title="Send"><Send size={16} /></button>
+          <button type="submit" className="btn primary chat-send-btn" disabled={!input.trim()} title="Send"><Send size={15} /></button>
         )}
       </form>
     </section>

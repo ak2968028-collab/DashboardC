@@ -25,7 +25,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 
 /** Compact video card with its own controls and a playlist. The first video autoplays muted (unless the viewer
  *  prefers reduced motion); playback pauses while scrolled out of view, and the card can be collapsed to a bar. */
-export default function MiniVideo({ videos, children }: { videos: VideoItem[]; children?: ReactNode }) {
+export default function MiniVideo({ videos, compact = false, children }: { videos: VideoItem[]; compact?: boolean; children?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
@@ -135,12 +135,14 @@ export default function MiniVideo({ videos, children }: { videos: VideoItem[]; c
 
   const progress = duration ? (time / duration) * 100 : 0;
   return (
-    <section className="mini-player" aria-label="Videos">
+    <section className={`mini-player${compact ? " is-compact" : ""}`} aria-label="Videos">
       <header className="mini-head">
-        <span className="mini-title"><Video size={16} /> {item.title}</span>
-        <button type="button" className="mini-icon" onClick={() => setCollapsedSaved(true)} aria-label="Minimise video" title="Minimise">
-          <Minimize2 size={15} />
-        </button>
+        <span className="mini-title"><Video size={15} /> {item.title}</span>
+        {!compact && (
+          <button type="button" className="mini-icon" onClick={() => setCollapsedSaved(true)} aria-label="Minimise video" title="Minimise">
+            <Minimize2 size={15} />
+          </button>
+        )}
       </header>
       <div className={`mini-frame ${playing ? "playing" : ""}`} ref={frameRef}>
         <video
@@ -210,31 +212,49 @@ export default function MiniVideo({ videos, children }: { videos: VideoItem[]; c
           </button>
         </div>
       </div>
-      <p className="mini-source">Source: {item.source} · {clock(duration || item.durationSec)}</p>
-      {item.caption && <p className="mini-caption">{item.caption}</p>}
+      {!compact && <p className="mini-source">Source: {item.source} · {clock(duration || item.durationSec)}</p>}
+      {!compact && item.caption && <p className="mini-caption">{item.caption}</p>}
 
       {videos.length > 1 && (
-        <div className="mini-playlist">
-          <span className="mini-playlist-head"><ListVideo size={14} /> Playlist · {videos.length} videos</span>
-          <ol>
+        compact ? (
+          <div className="mini-pills" role="tablist" aria-label="Select video">
             {videos.map((v, i) => (
-              <li key={v.src}>
-                <button type="button" className={`mini-track ${i === index ? "current" : ""}`} onClick={() => select(i)}
-                  aria-current={i === index ? "true" : undefined}>
-                  <span className="mini-thumb" style={v.poster ? { backgroundImage: `url(${v.poster})` } : undefined}>
-                    <span className="mini-thumb-time">{clock(v.durationSec)}</span>
-                    {i === index && playing && <span className="mini-eq" aria-hidden><i /><i /><i /></span>}
-                  </span>
-                  <span className="mini-track-text">
-                    <b>{v.title}</b>
-                    <small>{v.source}</small>
-                    <small>{i === index ? (playing ? "Now playing" : "Paused") : `${clock(v.durationSec)}${v.hasAudio ? " · with sound" : ""}`}</small>
-                  </span>
-                </button>
-              </li>
+              <button
+                key={v.src}
+                type="button"
+                role="tab"
+                aria-selected={i === index}
+                className={`mini-pill${i === index ? " current" : ""}`}
+                onClick={() => select(i)}
+                title={v.title}
+              >
+                {v.title}
+              </button>
             ))}
-          </ol>
-        </div>
+          </div>
+        ) : (
+          <div className="mini-playlist">
+            <span className="mini-playlist-head"><ListVideo size={14} /> Playlist · {videos.length} videos</span>
+            <ol>
+              {videos.map((v, i) => (
+                <li key={v.src}>
+                  <button type="button" className={`mini-track ${i === index ? "current" : ""}`} onClick={() => select(i)}
+                    aria-current={i === index ? "true" : undefined}>
+                    <span className="mini-thumb" style={v.poster ? { backgroundImage: `url(${v.poster})` } : undefined}>
+                      <span className="mini-thumb-time">{clock(v.durationSec)}</span>
+                      {i === index && playing && <span className="mini-eq" aria-hidden><i /><i /><i /></span>}
+                    </span>
+                    <span className="mini-track-text">
+                      <b>{v.title}</b>
+                      <small>{v.source}</small>
+                      <small>{i === index ? (playing ? "Now playing" : "Paused") : `${clock(v.durationSec)}${v.hasAudio ? " · with sound" : ""}`}</small>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )
       )}
       {children}
     </section>

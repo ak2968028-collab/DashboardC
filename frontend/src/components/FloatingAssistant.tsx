@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { Bot, Sparkles, X } from "lucide-react";
+import { Bot, X } from "lucide-react";
 import { AssistantChat } from "@/components/AssistantChat";
 
-/** Bottom-right circular launcher (elevated slightly) with hover-revealed attention callout and popup drawer. */
+/** Compact bottom-right AI dock launcher & small-box interactive assistant drawer. */
 export function FloatingAssistant() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -44,31 +44,20 @@ export function FloatingAssistant() {
       )}
 
       <div className={`assistant-fab-wrap ${open ? "is-open" : ""}`}>
-        {!open && (
-          <button
-            type="button"
-            className="assistant-callout"
-            onClick={openAssistant}
-            aria-label="Open AI Carbon Assistant"
-          >
-            <span className="assistant-callout-badge">
-              <Sparkles size={12} /> AI Assistant
-            </span>
-            <span className="assistant-callout-text">Ask about villages, emissions &amp; maps</span>
-          </button>
-        )}
-
         <button
           type="button"
-          className={`assistant-fab ${open ? "is-open" : ""}`}
+          className={`assistant-dock-btn ${open ? "is-open" : ""}`}
           onClick={toggle}
           aria-label={open ? "Close AI Carbon Assistant" : "Open AI Carbon Assistant"}
           aria-expanded={open}
           title="AI Carbon Assistant"
         >
-          {!open && <span className="assistant-fab-pulse" aria-hidden="true" />}
-          {open ? <X size={24} /> : <Bot size={26} />}
-          {!open && <span className="assistant-fab-badge">AI</span>}
+          <span className="assistant-dock-icon">
+            {open ? <X size={17} /> : <Bot size={17} />}
+          </span>
+          <span className="assistant-dock-label">
+            {open ? "Close AI" : "Ask Carbon AI"}
+          </span>
         </button>
       </div>
     </>
