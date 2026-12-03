@@ -5,11 +5,13 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   BarChart3,
+  CalendarRange,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   HelpCircle,
   Link2,
+  MapPin,
   RotateCcw,
   Table2,
   X,
@@ -19,7 +21,7 @@ import { useDashboard, villageLabel } from "@/components/DashboardContext";
 import type { Basemap, SwipeLayer } from "@/components/SwipeMap";
 import { VillageCombobox } from "@/components/VillageSelector";
 import { CarbonLoader, InfoTag } from "@/components/ui";
-import { useEmissionGrid } from "@/lib/api";
+import { useEmissionGrid, useVillage, useVillages } from "@/lib/api";
 import { fmt, fmtOpt, num } from "@/lib/format";
 import type { Village } from "@/lib/types";
 
@@ -93,6 +95,11 @@ export default function ComparisonPage() {
     showCodes,
   } = useDashboard();
 
+  const [compareMode, setCompareMode] = useState<"villages" | "years">("years");
+  const [sameVillageCode, setSameVillageCode] = useState<string>("");
+  const [leftYear, setLeftYear] = useState<number>(2024);
+  const [rightYear, setRightYear] = useState<number>(2025);
+
   const [codes, setCodes] = useState<string[]>([]);
   const [layer, setLayer] = useState<SwipeLayer>("total");
   const [basemap, setBasemap] = useState<Basemap>("streets");
@@ -106,9 +113,16 @@ export default function ComparisonPage() {
   const [openSections, setOpenSections] = useState({
     location: true,
     villages: true,
-    layer: true,
     multi: true,
   });
+
+  // Ensure year-wise pickers align with available years when loaded.
+  useEffect(() => {
+    if (availableYears.length >= 2) {
+      if (!availableYears.includes(leftYear)) setLeftYear(availableYears[0]);
+      if (!availableYears.includes(rightYear)) setRightYear(availableYears[1]);
+    }
+  }, [availableYears, leftYear, rightYear]);
 
   // Default: active village + next surveyed village
   useEffect(() => {
@@ -120,9 +134,37 @@ export default function ComparisonPage() {
 
   const byCode = useMemo(() => new Map(allVillages.map((v) => [v.village_code, v])), [allVillages]);
   const pool = filteredVillages.length ? filteredVillages : allVillages;
-  const chosen = codes.map((c) => byCode.get(c)).filter((v): v is Village => !!v);
+
+  useEffect(() => {
+    if (!sameVillageCode) {
+      const initial = selectedCode || pool[0]?.village_code || allVillages[0]?.village_code;
+      if (initial) setSameVillageCode(initial);
+    }
+  }, [sameVillageCode, selectedCode, pool, allVillages]);
+
+  // Year-specific village datasets for Same-Village Year-Wise comparison
+  const { data: leftYearVillages = [] } = useVillages(leftYear);
+  const { data: rightYearVillages = [] } = useVillages(rightYear);
+  const targetCode = sameVillageCode || selectedCode || pool[0]?.village_code || "";
+  const { data: targetDetails } = useVillage(compareMode === "years" && targetCode ? targetCode : null, rightYear);
+
+  const leftSameVillage = useMemo(
+    () => leftYearVillages.find((v) => v.village_code === targetCode),
+    [leftYearVillages, targetCode],
+  );
+  const rightSameVillage = useMemo(
+    () => rightYearVillages.find((v) => v.village_code === targetCode),
+    [rightYearVillages, targetCode],
+  );
+
+  const chosenVillages = codes.map((c) => byCode.get(c)).filter((v): v is Village => !!v);
   const available = pool.filter((v) => !codes.includes(v.village_code));
-  const [left, right] = chosen;
+
+  const isYears = compareMode === "years";
+  const left = isYears ? leftSameVillage : chosenVillages[0];
+  const right = isYears ? rightSameVillage : chosenVillages[1];
+  const chosen = useMemo(() => (isYears ? [left, right].filter((v): v is Village => !!v) : chosenVillages), [isYears, left, right, chosenVillages]);
+
   const { data: legendGrid } = useEmissionGrid(left?.village_code ?? null);
   const legend = layer !== "landcover" && layer !== "none" ? (legendGrid?.legends[layer] ?? []).filter((l) => l.opacity > 0) : [];
 
@@ -135,7 +177,12 @@ export default function ComparisonPage() {
   };
 
   const swapPair = () => {
-    if (chosen.length < 2) return;
+    if (isYears) {
+      setLeftYear(rightYear);
+      setRightYear(leftYear);
+      return;
+    }
+    if (chosenVillages.length < 2) return;
     setCodes([codes[1], codes[0], ...codes.slice(2)]);
   };
 
@@ -144,7 +191,10 @@ export default function ComparisonPage() {
     setLayer("total");
     setBasemap("streets");
     setSyncZoom(true);
+    setLeftYear(availableYears[0] ?? 2024);
+    setRightYear(availableYears[1] ?? 2025);
     if (selectedCode) {
+      setSameVillageCode(selectedCode);
       const other = allVillages.find((v) => v.village_code !== selectedCode);
       setCodes(other ? [selectedCode, other.village_code] : [selectedCode]);
     }
@@ -185,18 +235,41 @@ export default function ComparisonPage() {
           <div className="scalgo-brand-text">
             <span className="scalgo-brand-title">Village Comparison Workbench</span>
             <span className="scalgo-brand-sub">
-              {left && right ? `${left.village_name} vs ${right.village_name}` : "Select two villages to compare"} ({year})
+              {isYears
+                ? (left && right ? `${left.village_name} · ${leftYear} vs ${rightYear}` : `Select a village · ${leftYear} vs ${rightYear}`)
+                : (left && right ? `${left.village_name} vs ${right.village_name} (${year})` : `Select two villages to compare (${year})`)}
             </span>
           </div>
         </div>
 
         <div className="scalgo-topbar-tools" role="toolbar" aria-label="Comparison tools">
+          <div className="scalgo-mode-switch" role="group" aria-label="Comparison mode">
+            <button
+              type="button"
+              className={`scalgo-tool-btn ${!isYears ? "active" : ""}`}
+              onClick={() => setCompareMode("villages")}
+              title="Compare different villages side by side"
+            >
+              <MapPin size={15} />
+              <span>By Villages</span>
+            </button>
+            <button
+              type="button"
+              className={`scalgo-tool-btn ${isYears ? "active" : ""}`}
+              onClick={() => setCompareMode("years")}
+              title="Compare the same village across two different years"
+            >
+              <CalendarRange size={15} />
+              <span>Same Village · Years</span>
+            </button>
+          </div>
+
           <button
             type="button"
             className="scalgo-tool-btn"
             disabled={chosen.length < 2}
             onClick={swapPair}
-            title="Swap Left and Right village maps"
+            title={isYears ? "Swap Left and Right years" : "Swap Left and Right village maps"}
           >
             <ArrowLeftRight size={16} />
             <span>Swap</span>
@@ -258,7 +331,7 @@ export default function ComparisonPage() {
       {showHelp && (
         <div className="scalgo-help-banner">
           <span>
-            <b>Side-by-Side Comparison:</b> Choose two different villages in the <b>Left Panel</b> to inspect their separate <b>Left Map</b> and <b>Right Map</b> side by side, and view charts &amp; the full 16-metric matrix in the <b>Right Panel</b>.
+            <b>Side-by-Side Comparison:</b> Switch between <b>By Villages</b> (compare 2–5 villages in {year}) and <b>Same Village · Years</b> (compare one village across two inventory years like 2024 vs 2025/2026) with synchronized maps, charts &amp; delta matrix.
           </span>
           <button type="button" onClick={() => setShowHelp(false)} aria-label="Dismiss help">
             <X size={14} />
@@ -325,161 +398,132 @@ export default function ComparisonPage() {
                           ))}
                         </select>
                       </label>
-                      <label className="scalgo-field">
-                        <span>Inventory Year</span>
-                        <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                          {availableYears.map((y) => (
-                            <option key={y} value={y}>
-                              {y}{y === 2026 ? " (Jan–Oct LPG)" : y === 2025 ? " (Complete)" : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  )}
-                </div>
-
-                {/* Accordion 2: Left & Right Village Pickers */}
-                <div className="scalgo-section">
-                  <button
-                    type="button"
-                    className="scalgo-section-head"
-                    onClick={() => toggleSection("villages")}
-                    aria-expanded={openSections.villages}
-                  >
-                    {openSections.villages ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    <span>Left &amp; Right Villages</span>
-                  </button>
-                  {openSections.villages && (
-                    <div className="scalgo-section-body">
-                      <label className="scalgo-field">
-                        <span>Left Map Village</span>
-                        <select
-                          value={left?.village_code ?? ""}
-                          onChange={(e) => e.target.value && setSlot(0, e.target.value)}
-                        >
-                          <option value="" disabled>Choose left village…</option>
-                          {pool.map((v) => (
-                            <option key={v.village_code} value={v.village_code}>
-                              {villageLabel(v, showCodes)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="scalgo-field">
-                        <span>Right Map Village</span>
-                        <select
-                          value={right?.village_code ?? ""}
-                          onChange={(e) => e.target.value && setSlot(1, e.target.value)}
-                        >
-                          <option value="" disabled>Choose right village…</option>
-                          {pool.map((v) => (
-                            <option key={v.village_code} value={v.village_code}>
-                              {villageLabel(v, showCodes)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <button
-                        type="button"
-                        className="scalgo-action-btn"
-                        disabled={chosen.length < 2}
-                        onClick={swapPair}
-                      >
-                        <ArrowLeftRight size={13} />
-                        <span>Swap Left &amp; Right</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Accordion 3: Map Layer & Basemap */}
-                <div className="scalgo-section">
-                  <button
-                    type="button"
-                    className="scalgo-section-head"
-                    onClick={() => toggleSection("layer")}
-                    aria-expanded={openSections.layer}
-                  >
-                    {openSections.layer ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    <span>Map Layer &amp; Base Map</span>
-                  </button>
-                  {openSections.layer && (
-                    <div className="scalgo-section-body">
-                      <label className="scalgo-field">
-                        <span>Overlay Layer</span>
-                        <select value={layer} onChange={(e) => setLayer(e.target.value as SwipeLayer)}>
-                          {LAYERS.map((l) => (
-                            <option key={l.key} value={l.key}>{l.label}</option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <div className="scalgo-field">
-                        <span>Base Map</span>
-                        <label className={`scalgo-radio ${basemap === "streets" ? "checked" : ""}`}>
-                          <input type="radio" name="compare-bm" checked={basemap === "streets"} onChange={() => setBasemap("streets")} />
-                          <span className="scalgo-radio-dot" aria-hidden />
-                          <span>Streets &amp; Places</span>
+                      {!isYears && (
+                        <label className="scalgo-field">
+                          <span>Inventory Year</span>
+                          <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                            {availableYears.map((y) => (
+                              <option key={y} value={y}>
+                                {y}{y === 2026 ? " (Jan–Oct LPG)" : y === 2025 ? " (Complete)" : ""}
+                              </option>
+                            ))}
+                          </select>
                         </label>
-                        <label className={`scalgo-radio ${basemap === "satellite" ? "checked" : ""}`}>
-                          <input type="radio" name="compare-bm" checked={basemap === "satellite"} onChange={() => setBasemap("satellite")} />
-                          <span className="scalgo-radio-dot" aria-hidden />
-                          <span>Satellite Imagery</span>
-                        </label>
-                      </div>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Accordion 4: Multi-Village Matrix List (2-5) */}
-                <div className="scalgo-section">
-                  <button
-                    type="button"
-                    className="scalgo-section-head"
-                    onClick={() => toggleSection("multi")}
-                    aria-expanded={openSections.multi}
-                  >
-                    {openSections.multi ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    <span>Multi-Village ({chosen.length}/{MAX_VILLAGES})</span>
-                  </button>
-                  {openSections.multi && (
-                    <div className="scalgo-section-body">
-                      <div className="scalgo-compare-combo">
-                        <VillageCombobox
-                          villages={available}
-                          value={null}
-                          onChange={(code) => setCodes([...codes, code])}
-                          label={`Add village (${codes.length} of ${MAX_VILLAGES})`}
-                          placeholder={codes.length >= MAX_VILLAGES ? "Max 5 selected" : "Search to add…"}
-                          showCodes={showCodes}
-                          clearOnSelect
-                          disabled={codes.length >= MAX_VILLAGES}
-                        />
+                {/* Accordion 2: Left & Right Village Pickers (only in By Villages mode) */}
+                {!isYears && (
+                  <div className="scalgo-section">
+                    <button
+                      type="button"
+                      className="scalgo-section-head"
+                      onClick={() => toggleSection("villages")}
+                      aria-expanded={openSections.villages}
+                    >
+                      {openSections.villages ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      <span>Left &amp; Right Villages</span>
+                    </button>
+                    {openSections.villages && (
+                      <div className="scalgo-section-body">
+                        <label className="scalgo-field">
+                          <span>Left Map Village</span>
+                          <select
+                            value={left?.village_code ?? ""}
+                            onChange={(e) => e.target.value && setSlot(0, e.target.value)}
+                          >
+                            <option value="" disabled>Choose left village…</option>
+                            {pool.map((v) => (
+                              <option key={v.village_code} value={v.village_code}>
+                                {villageLabel(v, showCodes)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="scalgo-field">
+                          <span>Right Map Village</span>
+                          <select
+                            value={right?.village_code ?? ""}
+                            onChange={(e) => e.target.value && setSlot(1, e.target.value)}
+                          >
+                            <option value="" disabled>Choose right village…</option>
+                            {pool.map((v) => (
+                              <option key={v.village_code} value={v.village_code}>
+                                {villageLabel(v, showCodes)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <button
+                          type="button"
+                          className="scalgo-action-btn"
+                          disabled={chosen.length < 2}
+                          onClick={swapPair}
+                        >
+                          <ArrowLeftRight size={13} />
+                          <span>Swap Left &amp; Right</span>
+                        </button>
                       </div>
-                      <div className="scalgo-chip-list">
-                        {chosen.map((v, i) => (
-                          <span key={v.village_code} className="chip">
-                            <span>{i === 0 ? "L: " : i === 1 ? "R: " : ""}{v.village_name}</span>
-                            <button
-                              type="button"
-                              onClick={() => setCodes(codes.filter((c) => c !== v.village_code))}
-                              aria-label={`Remove ${v.village_name}`}
-                            >
-                              <X size={13} />
-                            </button>
-                          </span>
-                        ))}
+                    )}
+                  </div>
+                )}
+
+                {/* Accordion 3: Multi-Village Matrix List (2-5) */}
+                {!isYears && (
+                  <div className="scalgo-section">
+                    <button
+                      type="button"
+                      className="scalgo-section-head"
+                      onClick={() => toggleSection("multi")}
+                      aria-expanded={openSections.multi}
+                    >
+                      {openSections.multi ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      <span>Multi-Village ({chosen.length}/{MAX_VILLAGES})</span>
+                    </button>
+                    {openSections.multi && (
+                      <div className="scalgo-section-body">
+                        <div className="scalgo-compare-combo">
+                          <VillageCombobox
+                            villages={available}
+                            value={null}
+                            onChange={(code) => setCodes([...codes, code])}
+                            label={`Add village (${codes.length} of ${MAX_VILLAGES})`}
+                            placeholder={codes.length >= MAX_VILLAGES ? "Max 5 selected" : "Search to add…"}
+                            showCodes={showCodes}
+                            clearOnSelect
+                            disabled={codes.length >= MAX_VILLAGES}
+                          />
+                        </div>
+                        <div className="scalgo-chip-list">
+                          {chosen.map((v, i) => (
+                            <span key={v.village_code} className="chip">
+                              <span>{i === 0 ? "L: " : i === 1 ? "R: " : ""}{v.village_name}</span>
+                              <button
+                                type="button"
+                                onClick={() => setCodes(codes.filter((c) => c !== v.village_code))}
+                                aria-label={`Remove ${v.village_name}`}
+                              >
+                                <X size={13} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="scalgo-panel-foot">
-                <span>{chosen.length} villages in comparison</span>
+                <span>
+                  {isYears
+                    ? `${left?.village_name ?? "Village"}: ${leftYear} vs ${rightYear}`
+                    : `${chosen.length} villages in comparison`}
+                </span>
               </div>
             </div>
           )}
@@ -495,8 +539,69 @@ export default function ComparisonPage() {
           </button>
         </aside>
 
-        {/* CENTER STAGE: Two Separate Maps Side-by-Side */}
+        {/* CENTER STAGE: On-Map Controls + Two Separate Maps Side-by-Side */}
         <main className="scalgo-compare-stage">
+          <div className="scalgo-map-quickbar" aria-label="On-map comparison controls">
+            {isYears ? (
+              <>
+                <label className="scalgo-quickbar-field">
+                  <span>Village</span>
+                  <select
+                    value={targetCode}
+                    onChange={(e) => e.target.value && setSameVillageCode(e.target.value)}
+                  >
+                    <option value="" disabled>Choose village…</option>
+                    {pool.map((v) => (
+                      <option key={v.village_code} value={v.village_code}>
+                        {villageLabel(v, showCodes)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="scalgo-quickbar-field">
+                  <span>Left Year</span>
+                  <select value={leftYear} onChange={(e) => setLeftYear(Number(e.target.value))}>
+                    {availableYears.map((y) => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </label>
+                <label className="scalgo-quickbar-field">
+                  <span>Right Year</span>
+                  <select value={rightYear} onChange={(e) => setRightYear(Number(e.target.value))}>
+                    {availableYears.map((y) => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <span className="scalgo-quickbar-note">Comparing 2 villages ({year})</span>
+            )}
+
+            <label className="scalgo-quickbar-field">
+              <span>Map Layer</span>
+              <select value={layer} onChange={(e) => setLayer(e.target.value as SwipeLayer)}>
+                {LAYERS.map((l) => (
+                  <option key={l.key} value={l.key}>{l.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <div className="scalgo-quickbar-bm" role="group" aria-label="Base map">
+              <button
+                type="button"
+                className={basemap === "streets" ? "active" : ""}
+                onClick={() => setBasemap("streets")}
+              >
+                Streets
+              </button>
+              <button
+                type="button"
+                className={basemap === "satellite" ? "active" : ""}
+                onClick={() => setBasemap("satellite")}
+              >
+                Satellite
+              </button>
+            </div>
+          </div>
+
           {left && right ? (
             <>
               <div className="scalgo-dual-maps-wrap">
@@ -507,6 +612,13 @@ export default function ComparisonPage() {
                   basemap={basemap}
                   syncZoom={syncZoom}
                   layoutTick={layoutTick}
+                  leftLabel={isYears ? String(leftYear) : "Left Map"}
+                  rightLabel={isYears ? String(rightYear) : "Right Map"}
+                  years={isYears ? availableYears : undefined}
+                  leftYear={isYears ? leftYear : undefined}
+                  rightYear={isYears ? rightYear : undefined}
+                  onLeftYearChange={isYears ? setLeftYear : undefined}
+                  onRightYearChange={isYears ? setRightYear : undefined}
                 />
               </div>
               {(layer === "landcover" || legend.length > 0) && (
@@ -564,32 +676,60 @@ export default function ComparisonPage() {
                   <div className="scalgo-inspector-scroll">
                     {left && right && (
                       <div className="scalgo-inspector-card">
-                        <h4>{left.village_name} vs {right.village_name}</h4>
+                        <h4>
+                          {isYears
+                            ? `${left.village_name} (${leftYear} vs ${rightYear})`
+                            : `${left.village_name} vs ${right.village_name}`}
+                        </h4>
                         <div className="scalgo-kpi-grid">
                           <div className="scalgo-kpi-tile">
-                            <span>{left.village_name}</span>
+                            <span>{isYears ? `${leftYear} Total` : left.village_name}</span>
                             <b>{fmt(left.total_co2e_t_yr, 1)} t/yr</b>
                           </div>
                           <div className="scalgo-kpi-tile">
-                            <span>{right.village_name}</span>
+                            <span>{isYears ? `${rightYear} Total` : right.village_name}</span>
                             <b>{fmt(right.total_co2e_t_yr, 1)} t/yr</b>
                           </div>
                           <div className="scalgo-kpi-tile">
-                            <span>Per Capita (Left)</span>
+                            <span>Per Capita ({isYears ? leftYear : "Left"})</span>
                             <b>{fmt(left.per_capita_co2e_kg_yr, 0)} kg</b>
                           </div>
                           <div className="scalgo-kpi-tile">
-                            <span>Per Capita (Right)</span>
+                            <span>Per Capita ({isYears ? rightYear : "Right"})</span>
                             <b>{fmt(right.per_capita_co2e_kg_yr, 0)} kg</b>
                           </div>
                         </div>
+                        {isYears && (
+                          <div style={{ marginTop: 8, fontSize: 12, color: "#0f172a", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 6, padding: "5px 8px" }}>
+                            {(() => {
+                              const diff = num(right.total_co2e_t_yr) - num(left.total_co2e_t_yr);
+                              const pct = num(left.total_co2e_t_yr) ? (diff / num(left.total_co2e_t_yr)) * 100 : 0;
+                              const sign = diff > 0 ? "+" : "";
+                              return (
+                                <>
+                                  <b>{rightYear} vs {leftYear} Change:</b>{" "}
+                                  <span style={{ color: diff > 0 ? "#c62828" : "#2e7d32", fontWeight: 700 }}>
+                                    {sign}{fmt(diff, 1)} t CO₂e/yr ({sign}{fmt(pct, 1)}%)
+                                  </span>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )}
                       </div>
                     )}
 
                     <div className="scalgo-inspector-card">
-                      <h4>Total Carbon Footprint (t CO₂e/yr)</h4>
+                      <h4>{isYears ? "Annual Trajectory (t CO₂e/yr)" : "Total Carbon Footprint (t CO₂e/yr)"}</h4>
                       <SimpleBarChart
-                        data={chosen.map((v) => ({ village: v.village_name, total: v.total_co2e_t_yr }))}
+                        data={
+                          isYears && targetDetails?.yearly_history?.length
+                            ? targetDetails.yearly_history.map((h) => ({ village: String(h.year), total: h.total_co2e_t_yr }))
+                            : chosen.map((v, idx) => ({
+                                village: isYears ? String(idx === 0 ? leftYear : rightYear) : v.village_name,
+                                total: v.total_co2e_t_yr,
+                              }))
+                        }
                         category="village"
                         series={[{ key: "total", name: "t CO₂e/yr" }]}
                         rowColors={QUALITATIVE}
@@ -599,7 +739,7 @@ export default function ComparisonPage() {
 
                     {left && right && (
                       <div className="scalgo-inspector-card">
-                        <h4>Sectoral Comparison (Left vs Right)</h4>
+                        <h4>{isYears ? `Sectoral Comparison (${leftYear} vs ${rightYear})` : "Sectoral Comparison (Left vs Right)"}</h4>
                         <div className="scalgo-sector-bars">
                           {sectorCompare.map((s) => (
                             <div key={s.label} className="scalgo-sector-row">
@@ -617,8 +757,8 @@ export default function ComparisonPage() {
                           ))}
                         </div>
                         <div className="scalgo-dual-legend-inline">
-                          <span><i style={{ background: "#1b5e20" }} />{left.village_name}</span>
-                          <span><i style={{ background: "#0284c7" }} />{right.village_name}</span>
+                          <span><i style={{ background: "#1b5e20" }} />{isYears ? `${leftYear}` : left.village_name}</span>
+                          <span><i style={{ background: "#0284c7" }} />{isYears ? `${rightYear}` : right.village_name}</span>
                         </div>
                       </div>
                     )}
@@ -629,9 +769,12 @@ export default function ComparisonPage() {
                       <thead>
                         <tr>
                           <th>Metric</th>
-                          {chosen.map((v) => (
-                            <th key={v.village_code} className="num">{v.village_name}</th>
+                          {chosen.map((v, idx) => (
+                            <th key={`${v.village_code}-${idx}`} className="num">
+                              {isYears ? String(idx === 0 ? leftYear : rightYear) : v.village_name}
+                            </th>
                           ))}
+                          {isYears && left && right && <th className="num">Δ Change</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -643,11 +786,28 @@ export default function ComparisonPage() {
                                 {m.infoSlug && <InfoTag slug={m.infoSlug} compact />}
                               </span>
                             </td>
-                            {chosen.map((v) => (
-                              <td key={v.village_code} className="num">
+                            {chosen.map((v, idx) => (
+                              <td key={`${v.village_code}-${idx}`} className="num">
                                 {m.decimals !== undefined ? fmtOpt(v[m.key] as number | null, m.decimals) : String(v[m.key] ?? "No data")}
                               </td>
                             ))}
+                            {isYears && left && right && (
+                              <td className="num">
+                                {(() => {
+                                  if (m.decimals === undefined) return "—";
+                                  const a = left[m.key] as number | null;
+                                  const b = right[m.key] as number | null;
+                                  if (a === null || a === undefined || b === null || b === undefined) return "—";
+                                  const d = b - a;
+                                  const sign = d > 0 ? "+" : "";
+                                  return (
+                                    <span style={{ color: d > 0 ? "#c62828" : d < 0 ? "#2e7d32" : "#64748b", fontWeight: 700 }}>
+                                      {sign}{fmt(d, m.decimals)}
+                                    </span>
+                                  );
+                                })()}
+                              </td>
+                            )}
                           </tr>
                         ))}
                       </tbody>

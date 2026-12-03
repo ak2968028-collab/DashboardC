@@ -3358,6 +3358,17 @@ details.chat-visual .table-wrap { max-height: 280px; overflow: auto; margin-top:
   gap: 4px;
 }
 
+.scalgo-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin-right: 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
 .scalgo-tool-btn {
   display: inline-flex;
   flex-direction: column;
@@ -4454,6 +4465,79 @@ details.chat-visual .table-wrap { max-height: 280px; overflow: auto; margin-top:
 
 .dual-map-pill.right {
   background: #0284c7;
+}
+
+.dual-map-year-select {
+  appearance: auto;
+  border: none;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  cursor: pointer;
+}
+.dual-map-year-select.left { background: #173f28; }
+.dual-map-year-select.right { background: #0284c7; }
+
+.scalgo-map-quickbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+.scalgo-quickbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+}
+.scalgo-quickbar-field select {
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 8px;
+  max-width: 210px;
+}
+.scalgo-quickbar-note {
+  font-size: 12px;
+  font-weight: 700;
+  color: #173f28;
+}
+.scalgo-quickbar-bm {
+  margin-left: auto;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+}
+.scalgo-quickbar-bm button {
+  border: none;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+}
+.scalgo-quickbar-bm button.active {
+  background: #173f28;
+  color: #ffffff;
 }
 
 .dual-map-stats {

@@ -87,6 +87,8 @@ if __name__ == "__main__":
         "boundaries/india_layers.py",
         # Research papers of the References page (media/Research_paper)
         "references/research_papers.py",
+        # Admin/user blog posts backed up in media/blog/
+        "blog/blog_posts.py",
     ]
 
     run_scripts_in_sequence(scripts_to_run)

@@ -47,12 +47,36 @@ function useSide(village: Village | undefined): SideData | null {
   }, [village, census, cadastral, grid]);
 }
 
+const SOURCE_COL_BY_GROUP: Record<string, keyof Village> = {
+  lpg: "lpg_co2e_t_yr",
+  firewood: "firewood_co2e_t_yr",
+  electricity: "electricity_co2e_t_yr",
+  transport: "transport_co2e_t_yr",
+  waste: "waste_co2e_t_yr",
+  livestock: "livestock_co2e_t_yr",
+};
+
 function Layers({ side, layer, basemap }: { side: SideData; layer: SwipeLayer; basemap: Basemap }) {
-  const { grid, boundary, parcels } = side;
+  const { grid, boundary, parcels, village } = side;
   const url = useMemo(() => {
     if (!grid || layer === "landcover" || layer === "none") return null;
-    return paint(grid, scenarioRaster(grid, layer), grid.legends[layer] ?? []);
-  }, [grid, layer]);
+    // Scale each raster source from its 2025 baseline total to the selected year's village total.
+    const ratios: Record<string, number> = {};
+    for (const [key, col] of Object.entries(SOURCE_COL_BY_GROUP)) {
+      const cells = grid.sources[key];
+      if (!cells) continue;
+      let baseSum = 0;
+      for (let i = 0; i < cells.length; i++) {
+        if (grid.inside[i]) {
+          const row = Math.floor(i / grid.width);
+          baseSum += cells[i] * (grid.cell_ha[row] ?? 0);
+        }
+      }
+      const target = num(village[col] as number | null);
+      ratios[key] = baseSum > 0 ? target / baseSum : 1;
+    }
+    return paint(grid, scenarioRaster(grid, layer, ratios), grid.legends[layer] ?? []);
+  }, [grid, layer, village]);
   const parcelStyle = (f?: Feature): PathOptions => ({
     fillColor: LANDCOVER_FILL[f?.properties?.use] ?? LANDCOVER_FILL.land, fillOpacity: 0.85, color: "#5d4037", weight: 0.3,
   });
@@ -98,6 +122,13 @@ export default function SwipeMap({
   basemap,
   syncZoom = true,
   layoutTick = 0,
+  leftLabel = "Left Map",
+  rightLabel = "Right Map",
+  years,
+  leftYear,
+  rightYear,
+  onLeftYearChange,
+  onRightYearChange,
 }: {
   left: Village;
   right: Village;
@@ -105,6 +136,13 @@ export default function SwipeMap({
   basemap: Basemap;
   syncZoom?: boolean;
   layoutTick?: number;
+  leftLabel?: string;
+  rightLabel?: string;
+  years?: number[];
+  leftYear?: number;
+  rightYear?: number;
+  onLeftYearChange?: (year: number) => void;
+  onRightYearChange?: (year: number) => void;
 }) {
   const a = useSide(left);
   const b = useSide(right);
@@ -146,7 +184,13 @@ export default function SwipeMap({
     m.on("zoomend", () => onZoomFrom(key));
   };
 
-  const renderPane = (side: SideData | null, key: "a" | "b", label: string) => {
+  const renderPane = (
+    side: SideData | null,
+    key: "a" | "b",
+    label: string,
+    activeYear?: number,
+    onYearChange?: (year: number) => void,
+  ) => {
     const v = side?.village;
     const top = v ? SOURCES.reduce((x, y) => (num(v[y.key] as number) > num(v[x.key] as number) ? y : x)) : null;
     const missing = side ? (layer === "landcover" ? !side.parcels.length : layer !== "none" && !side.grid) : false;
@@ -156,10 +200,23 @@ export default function SwipeMap({
         {v && (
           <div className="dual-map-header">
             <div className="dual-map-title-group">
-              <span className={`dual-map-pill ${key === "a" ? "left" : "right"}`}>{label}</span>
+              {years && years.length > 0 && activeYear !== undefined && onYearChange ? (
+                <select
+                  className={`dual-map-year-select ${key === "a" ? "left" : "right"}`}
+                  value={activeYear}
+                  onChange={(e) => onYearChange(Number(e.target.value))}
+                  aria-label={`${key === "a" ? "Left" : "Right"} map year`}
+                >
+                  {years.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              ) : (
+                <span className={`dual-map-pill ${key === "a" ? "left" : "right"}`}>{label}</span>
+              )}
               <div>
                 <b>{v.village_name}</b>
-                <small>{v.block_name} Block</small>
+                <small>{v.block_name} Block{v.year ? ` · ${v.year}` : ""}</small>
               </div>
             </div>
             <div className="dual-map-stats">
@@ -194,8 +251,8 @@ export default function SwipeMap({
 
   return (
     <div className="dual-map-grid">
-      {renderPane(a, "a", "Left Map")}
-      {renderPane(b, "b", "Right Map")}
+      {renderPane(a, "a", leftLabel, leftYear, onLeftYearChange)}
+      {renderPane(b, "b", rightLabel, rightYear, onRightYearChange)}
     </div>
   );
 }

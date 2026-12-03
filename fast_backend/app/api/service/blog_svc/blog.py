@@ -2,8 +2,10 @@ import re
 from datetime import datetime
 
 from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.service.blog_svc.media_store import has_cover_backup, remove_blog_backup, save_blog_backup
 from app.database.crud.blog.async_crud import Blog_crud
 from app.database.models import BlogPost, User
 
@@ -75,10 +77,24 @@ class blog_svc:
             post.cover_filename, post.cover_type, post.cover_data = new_cover
         db.add(post)
         await db.flush()
-        return await blog_svc.get_post(db, post.slug, include_drafts=True)
+        saved = await blog_svc.get_post(db, post.slug, include_drafts=True)
+        cover_data = new_cover[2] if new_cover else None
+        if cover_data is None and not remove_cover and post.cover_filename and not has_cover_backup(post.slug):
+            cover_data = await db.scalar(select(BlogPost.cover_data).where(BlogPost.id == post.id))
+        await save_blog_backup(
+            post=post,
+            author_username=saved.get("author") or admin.username,
+            cover_data=cover_data,
+            remove_cover=remove_cover,
+            created_at=saved.get("created_at"),
+        )
+        return saved
 
     async def delete_post(db: AsyncSession, post_id: int):
         post = await Blog_crud(db).get_post(post_id)
         if not post:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+        slug = post.slug
         await db.delete(post)
+        await db.flush()
+        await remove_blog_backup(slug)
