@@ -82,12 +82,15 @@ export default function ComparisonPage() {
     states,
     districts,
     subdistricts,
+    blocks,
     stateCode,
     districtCode,
     subdistrictCode,
+    blockName,
     setStateCode,
     setDistrictCode,
     setSubdistrictCode,
+    setBlockName,
     selectedCode,
     year,
     setYear,
@@ -188,6 +191,7 @@ export default function ComparisonPage() {
 
   const resetAll = () => {
     setSubdistrictCode(null);
+    setBlockName(null);
     setLayer("total");
     setBasemap("streets");
     setSyncZoom(true);
@@ -386,17 +390,30 @@ export default function ComparisonPage() {
                         </select>
                       </label>
                       <label className="scalgo-field">
-                        <span>Sub-district / Block</span>
-                        <select
-                          value={subdistrictCode ?? ""}
-                          disabled={!districtCode}
-                          onChange={(e) => setSubdistrictCode(e.target.value ? Number(e.target.value) : null)}
-                        >
-                          <option value="">All sub-districts</option>
-                          {subdistricts.map((s) => (
-                            <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
-                          ))}
-                        </select>
+                        <span>Block / Urban unit</span>
+                        {blocks.length > 0 ? (
+                          <select
+                            value={blockName ?? ""}
+                            disabled={!districtCode}
+                            onChange={(e) => setBlockName(e.target.value || null)}
+                          >
+                            <option value="">{blocks.length === 9 ? "All blocks (8 + Sadar)" : `All blocks (${blocks.length})`}</option>
+                            {blocks.map((b) => (
+                              <option key={b} value={b}>{b}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <select
+                            value={subdistrictCode ?? ""}
+                            disabled={!districtCode}
+                            onChange={(e) => setSubdistrictCode(e.target.value ? Number(e.target.value) : null)}
+                          >
+                            <option value="">All sub-districts</option>
+                            {subdistricts.map((s) => (
+                              <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
+                            ))}
+                          </select>
+                        )}
                       </label>
                       {!isYears && (
                         <label className="scalgo-field">

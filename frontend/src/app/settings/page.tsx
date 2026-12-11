@@ -11,9 +11,12 @@ import type { EmissionFactor } from "@/lib/types";
 const FACTOR_SLUGS: Record<string, string> = {
   "Liquefied Petroleum Gas (LPG)": "lpg",
   "Biomass Firewood Burning": "firewood",
+  "Grid Electricity (Project Assumption)": "electricity",
+  "Grid Electricity (CEA v20 Reference)": "electricity",
   "Grid Electricity (UP/NEWNE Grid)": "electricity",
   "Motorbike Petrol / Gasoline": "transport",
   "Rural Solid Waste Disposal": "solid_waste",
+  "Cattle (all)": "cattle_buffalo",
   "Dairy Cattle / Cows": "cattle_buffalo",
   "Buffalo (Indian Riverine/Swamp)": "cattle_buffalo",
   "Goats (Caprine)": "goats",

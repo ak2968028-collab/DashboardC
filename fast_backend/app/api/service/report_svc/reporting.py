@@ -34,7 +34,7 @@ SECTORS = [
     ("Electricity Energy", "electricity_co2e_t_yr", "Grid electricity used", "electricity_monthly_kwh", "kWh/month", "electricity", "kg CO2/kWh"),
     ("Transport (Petrol)", "transport_co2e_t_yr", "Petrol for two-wheelers", "petrol_monthly_litres", "L/month", "petrol", "kg CO2e/L"),
     ("Solid Waste", "waste_co2e_t_yr", "Solid waste generated", "waste_monthly_kg", "kg/month", "waste", "kg CO2e/kg"),
-    ("Cattle Enteric", "cattle_co2e_t_yr", "Dairy cattle / cows", "cows_count", "head", "cow", "kg CO2e/head/yr"),
+    ("Cattle Enteric", "cattle_co2e_t_yr", "Cattle (all)", "cows_count", "head", "cow", "kg CO2e/head/yr"),
     ("Buffalo Enteric", "buffalo_co2e_t_yr", "Buffaloes (Indian Riverine/Swamp)", "buffalo_count", "head", "buffalo", "kg CO2e/head/yr"),
     ("Goat & Sheep Enteric", "goat_sheep_co2e_t_yr", "Goats & sheep", "total_livestock", "head", None, "kg CO2e/head/yr"),
 ]
@@ -121,7 +121,7 @@ def _purpose(level, v):
             "<b>Plan:</b> identify which sources produce most of the village's emissions, so that the Gram Panchayat "
             "Development Plan (GPDP) can give them priority.",
             "<b>Compare:</b> benchmark the village against its block and the whole district, and see its rank among all "
-            "surveyed villages.",
+            "inventory units.",
             "<b>Act:</b> estimate how much a given reduction in each activity would save, with practical actions and "
             "relevant government schemes.",
             "<b>See:</b> a 3D view of the village built from its cadastral (khasra) parcels and satellite land cover, and "
@@ -141,7 +141,7 @@ def _profile(v, bench):
     district_pc = bench["district"]["total"]
     tiles = kpi_tiles([
         ("Residents", fmt(pop), f"{fmt(hh)} households"),
-        ("Village area", f"{fmt(v.get('total_area_ha'), 1)} ha", "survey (land records)"),
+        ("Village area", f"{fmt(v.get('total_area_ha'), 1)} ha", "Census 2011 land records"),
         ("Total emissions", fmt(v.get("total_co2e_t_yr"), 1), "t CO<sub>2</sub>e per year"),
         ("Per person", fmt(v.get("per_capita_co2e_kg_yr")), "kg CO<sub>2</sub>e per year"),
         ("District average", fmt(district_pc), "kg CO<sub>2</sub>e per person"),
@@ -162,17 +162,17 @@ def _maps(v, layers, title="Where is the village?"):
     maps = Table([[location_map(layers, half, 250), village_map(layers, half, 250, v["village_name"])]],
                  colWidths=[half + 5, half + 5])
     maps.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
-    captions = Table([[P(f"Map 1. Varanasi district: 9 development blocks and {len(layers['villages']):,} village "
+    captions = Table([[P(f"Map 1. Varanasi district: 8 CD blocks + Sadar urban/peri-urban units and {len(layers['villages']):,} "
                          f"boundaries; {v['village_name']} in red.", "caption"),
                        P(f"Map 2. Mapped boundary of {v['village_name']} with neighbouring villages.", "caption")]],
                      colWidths=[half + 5, half + 5])
     return [KeepTogether([
         P(title, "h1"),
-        P("<i>Purpose of the maps:</i> the survey numbers in this report belong to a real place. Map 1 shows where the "
-          "village lies in Varanasi district and which development block it belongs to, so it can be found and compared "
+        P("<i>Purpose of the maps:</i> the inventory estimates in this report belong to a real place. Map 1 shows where the "
+          "village lies in Varanasi district and which development block or urban unit it belongs to, so it can be found and compared "
           "with its neighbours. Map 2 shows the village's own boundary polygon from the Survey of India village layer — "
           "the same shape used on the dashboard map — with its mapped area and neighbouring villages, to check the "
-          "extent covered by the survey and to plan location-specific work such as waste sites, solar or ponds.", "body"),
+          "mapped extent and to plan location-specific work such as waste sites, solar or ponds.", "body"),
         maps,
         captions,
     ])]
@@ -270,7 +270,7 @@ def _inventory(v):
     w = CONTENT_WIDTH
     lpg_mo = v.get("lpg_months_covered") or 12
     return [
-        P("2. Village inventory (survey data)", "h1"),
+        P("2. Village inventory (secondary data & modelled estimates)", "h1"),
         P("<i>Purpose:</i> the complete set of activity data behind the emission estimates. Check these figures first: "
           "if a value looks wrong, the Pradhan can correct it through the dashboard's Data Entry page.", "small"),
         P("Demography", "h2"),
@@ -296,7 +296,7 @@ def _inventory(v):
         CondPageBreak(160),
         P("Energy, transport, waste & livestock", "h2"),
         data_table([
-            ["Activity", "Survey value", "Per year", "Per household / yr"],
+            ["Activity", "Modelled value", "Per year", "Per household / yr"],
             ["LPG", f"{fmt(v.get('lpg_monthly_kg'), 1)} kg/month ({lpg_mo} mo)", f"{fmt((v.get('lpg_monthly_kg') or 0) * lpg_mo)} kg",
              f"{per_hh((v.get('lpg_monthly_kg') or 0) * lpg_mo)} kg"],
             ["Firewood / biomass", f"{fmt(v.get('firewood_monthly_kg'), 1)} kg/month",
@@ -349,8 +349,8 @@ def _spatial(layers):
           "polygon is shaded by its emissions per person (darker = higher), so clusters of high-emission villages — "
           "where joint, block-level programmes may work best — stand out.", "small"),
         choropleth_map(layers, CONTENT_WIDTH, 330),
-        P("Map 3. Per-capita emissions of all surveyed villages in Varanasi district (5 classes with equal numbers of "
-          "villages); this village outlined in blue.", "caption"),
+        P("Map 3. Per-capita emissions of all inventory units in Varanasi district (5 classes with equal numbers of "
+          "units); this village outlined in blue.", "caption"),
     ])]
 
 
@@ -468,10 +468,10 @@ def _annex(factor_table):
                    [w * 0.3, w * 0.1, w * 0.1, w * 0.2, w * 0.3]),
         P("Annex B. Method and references", "h1"),
         P("Emissions are estimated with the IPCC Tier 1 approach: <b>E = A × EF</b>, where A is the yearly activity "
-          "(monthly survey values × 12, or animal head count) and EF the emission factor in kg CO<sub>2</sub>e per unit. "
+          "(monthly modelled estimates × 12, or animal head count) and EF the emission factor in kg CO<sub>2</sub>e per unit. "
           "Results are reported in tonnes (÷ 1,000). Per-capita emissions divide the village total by the number of "
-          "residents. Grid electricity uses the national (CEA) grid factor; firewood includes the non-CO<sub>2</sub> "
-          "gases from burning biomass."),
+          "residents. Grid electricity uses a 0.820 kg CO<sub>2</sub>/kWh project assumption (official CEA Baseline v20 is 0.727); "
+          "firewood includes the non-CO<sub>2</sub> gases from burning biomass."),
         *bullets([
             "IPCC (2006). <i>Guidelines for National Greenhouse Gas Inventories</i>, Vol. 2 Energy, Vol. 4 AFOLU, Vol. 5 Waste.",
             "Central Electricity Authority, Government of India (2024). <i>CO<sub>2</sub> Baseline Database for the Indian "
@@ -645,7 +645,7 @@ def _ranking(v, villages):
                      f"{brank} of {len(bpool)}"])
     return [KeepTogether([
         P("8. District ranking", "h1"),
-        P("<i>Purpose:</i> places the village among all surveyed villages for each indicator, as on the dashboard's "
+        P("<i>Purpose:</i> places the village among all inventory units for each indicator, as on the dashboard's "
           "Village Ranking map. Here <b>rank 1 = highest value</b> (for emissions, the largest emitter); the rank band is "
           "the colour class used on the ranking map.", "small"),
         data_table(rows, [w * 0.24, w * 0.22, w * 0.2, w * 0.14, w * 0.2]),
@@ -686,7 +686,7 @@ def _scenarios(v, factors):
     return [
         P("10. Carbon Lab scenarios", "h1"),
         P(f"<i>Purpose:</i> the Carbon Lab on the dashboard lets you move each activity with sliders. These are its "
-          f"ready-made scenarios applied to {v['village_name']}'s survey values (now {fmt(base, 1)} t CO<sub>2</sub>e per "
+          f"ready-made scenarios applied to {v['village_name']}'s modelled values (now {fmt(base, 1)} t CO<sub>2</sub>e per "
           "year). They show the size of the prize for each programme and how much is at stake if activity simply grows.", "small"),
         table,
         Spacer(1, 6),
@@ -702,14 +702,14 @@ def _data_needs():
         P("<i>Purpose:</i> lists what is estimated today and the data that would replace the estimates in the next edition.", "small"),
         *bullets([
             "<b>Missing emission sources:</b> dung cakes, crop-residue burning, diesel pumps and tractors, and fertiliser use "
-            "are not yet surveyed, so sectoral totals represent covered inventory sources only.",
+            "are not yet covered, so sectoral totals represent covered inventory sources only.",
             "<b>Building footprints and heights</b> (e.g. Google Open Buildings) to replace the house markers in the 3D view "
             "and place household emissions on real buildings.",
             "<b>Land cover for the whole district and a 30 m elevation model</b> (Copernicus or CartoDEM) — the current "
             "elevation layer is coarse (about 1 km).",
             "<b>Roads, water bodies and waste-dump locations</b> (OpenStreetMap, PMGSY, a short field survey) to place "
             "transport and waste emissions exactly.",
-            "<b>Seasonal survey values</b> and a 'not surveyed' flag instead of blank entries, which are counted as zero today.",
+            "<b>Seasonal observations</b> and a 'missing data' flag instead of blank entries, which are counted as zero today.",
         ], "small"),
     ])]
 

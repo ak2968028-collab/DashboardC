@@ -81,7 +81,8 @@ export default function SiteFooter() {
           <span className="footer-brand"><span className="brand-badge"><Leaf size={16} /></span> Village Carbon Dashboard</span>
           <p>
             Village-level environmental resource assessment and carbon emission modelling for Varanasi district, built
-            with IPCC Tier-1 methods on village survey data, cadastral maps and land-cover rasters.
+            with IPCC Tier-1 methods on modelled estimates from secondary data (Census 2011, Livestock Census 2019),
+            cadastral maps and land-cover rasters.
           </p>
         </div>
         <nav aria-label="Explore">

@@ -78,7 +78,7 @@ const PHOTOS: AlbumPhoto[] = [
     tag: "Scope-2 Grid Power",
     shortNote: "Coal-heavy thermal stations powering rural electricity.",
     detailText: "Although electricity consumed in village homes and tubewells appears clean at the meter, Uttar Pradesh's power mix relies heavily on regional coal-fired thermal plants whose smokestacks are pictured here.",
-    keyFact: "Varanasi inventory applies 0.820 kg CO₂e/kWh (primary) with a 0.727 CEA baseline check.",
+    keyFact: "Varanasi inventory applies a 0.820 kg CO₂e/kWh project assumption (official CEA Baseline v20 is 0.727).",
   },
   {
     id: "c7",
@@ -149,7 +149,7 @@ const PHOTOS: AlbumPhoto[] = [
     category: "reduce",
     tag: "Residential Solar PV",
     shortNote: "Village rooftops generating decentralized clean electricity.",
-    detailText: "Installing small rooftop solar panels on rural homes directly offsets daytime coal-grid electricity consumption (0.820 kg CO₂e/kWh) and lowers household utility bills.",
+    detailText: "Installing small rooftop solar panels on rural homes directly offsets daytime coal-grid electricity consumption (0.820 kg CO₂e/kWh project assumption; CEA v20: 0.727) and lowers household utility bills.",
     keyFact: "Every 1,000 kWh of solar generation avoids ~820 kg CO₂e at the grid.",
   },
   {

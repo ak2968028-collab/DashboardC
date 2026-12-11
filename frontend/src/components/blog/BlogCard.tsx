@@ -17,7 +17,7 @@ export default function BlogCard({ post }: { post: BlogPost }) {
         {!post.published && <span className="blog-chip draft">Draft</span>}
       </div>
       <div className="blog-card-body">
-        <small>{postDate(post)}{post.author_name || post.author ? ` · ${post.author_name ?? post.author}` : ""}</small>
+        <small>{postDate(post)}</small>
         <h3>{post.title}</h3>
         {post.excerpt && <p>{post.excerpt}</p>}
         <span className="blog-card-more">Read more <ArrowRight size={14} /></span>

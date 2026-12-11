@@ -50,7 +50,6 @@ export default function BlogPostPage() {
         <span className="blog-chip">{post.category}</span>
         {!post.published && <span className="blog-chip draft">Draft · only admins can see this</span>}
         <span>{postDate(post)}</span>
-        {(post.author_name || post.author) && <span>· {post.author_name ?? post.author}</span>}
       </div>
       <h1>{post.title}</h1>
       {post.excerpt && <p className="blog-lead">{post.excerpt}</p>}

@@ -223,6 +223,7 @@ export default function OverviewPage() {
   if (!s) return <CarbonLoader label="Loading district summary…" />;
   const sectors = [...s.sector_emissions].sort((a, b) => b.co2e_t_yr - a.co2e_t_yr);
   const blockRows = [...s.block_emissions].sort((a, b) => b.total_co2e_t_yr - a.total_co2e_t_yr);
+  const districtPerCapita = s.total_population ? (s.total_co2e_t_yr * 1000) / s.total_population : s.mean_per_capita_co2e_kg_yr;
 
   return (
     <div className="home">
@@ -232,14 +233,15 @@ export default function OverviewPage() {
           <h1>Explore Village Carbon Emissions in Varanasi</h1>
           <p>
             An interactive tool for Pradhans, planners and researchers: village-level greenhouse gas inventories built from
-            survey data, cadastral maps and IPCC methods across every block of the district.
+            modelled estimates using secondary data (Census 2011, Livestock Census 2019), cadastral maps and IPCC methods
+            across all 8 CD blocks and Sadar of the district.
           </p>
           <dl className="home-stats">
             <div><dd>{year}</dd><dt>Inventory year</dt></div>
-            <div><dd>{fmt(s.total_villages)}</dd><dt>Villages</dt></div>
+            <div><dd>{fmt(s.total_villages)}</dd><dt title="1,295 Census 2011 rural villages + 39 Sadar urban/peri-urban units">Villages &amp; units</dt></div>
             <div><dd>{fmt(s.total_co2e_t_yr / 1000, 0)}k</dd><dt>t CO₂e / year</dt></div>
-            <div><dd>{fmt(s.block_emissions.length)}</dd><dt>Blocks</dt></div>
-            <div><dd>{fmt(s.mean_per_capita_co2e_kg_yr, 0)}</dd><dt>kg CO₂e per person</dt></div>
+            <div><dd>{s.block_emissions.length === 9 ? "8 + 1" : fmt(s.block_emissions.length)}</dd><dt title="8 CD blocks (Census 2011) + Sadar (urban/tehsil units)">CD blocks + Sadar</dt></div>
+            <div><dd>{fmt(districtPerCapita, 0)}</dd><dt>kg CO₂e per person</dt></div>
           </dl>
           <div className="home-hero-cards">
             <div className="home-hero-card">
@@ -272,13 +274,13 @@ export default function OverviewPage() {
                   <span>Village Emissions Across Varanasi</span>
                   <InfoTag slug="carbon_inventory" compact />
                 </h2>
-                <p className="wb-sub">Survey data, IPCC Tier-1 inventories, and cadastral polygons across Varanasi blocks.</p>
+                <p className="wb-sub">Modelled estimates (Census 2011, Livestock Census 2019), IPCC Tier-1 inventories, and cadastral polygons across 8 blocks + Sadar (1,295 rural villages + 39 urban/peri-urban units).</p>
               </div>
               <div className="wb-head-controls">
                 <label className="wb-pill-select">
                   <span className="sr-only">Block</span>
                   <select value={block} onChange={(e) => setBlock(e.target.value)}>
-                    <option value={ALL_BLOCKS}>All blocks ({blocks.length})</option>
+                    <option value={ALL_BLOCKS}>All areas ({blocks.length === 9 ? "8 blocks + Sadar" : blocks.length})</option>
                     {blocks.map((b) => <option key={b} value={b}>{b}</option>)}
                   </select>
                 </label>
@@ -315,7 +317,7 @@ export default function OverviewPage() {
               <VillageInfo village={pickedVillage} level={pickedVillage ? levelOf(num(pickedVillage.per_capita_co2e_kg_yr), cuts.per_capita) : null}
                 onOpen={(page) => pickedVillage && openVillage(pickedVillage.village_code, page)} onClose={() => setPicked(null)}
                 year={year}
-                empty={<AreaOverview title={block === ALL_BLOCKS ? "Varanasi district" : `${block} block`} year={year} villages={pool.length} {...overview} onPick={setPicked} />} />
+                empty={<AreaOverview title={block === ALL_BLOCKS ? "Varanasi district" : block.includes("Sadar") ? block : `${block} block`} year={year} villages={pool.length} {...overview} onPick={setPicked} />} />
             </div>
 
             <div className="wb-legend">
@@ -406,7 +408,7 @@ export default function OverviewPage() {
               </div>
               <div>
                 <small>Avg / person</small>
-                <b>{fmt(s.mean_per_capita_co2e_kg_yr, 0)} kg</b>
+                <b>{fmt(districtPerCapita, 0)} kg</b>
               </div>
             </div>
           </div>

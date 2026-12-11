@@ -306,9 +306,9 @@ export function WithVillage({ children }: { children: (v: VillageDetails) => Rea
   if (selectedPlace && !selectedPlace.survey) {
     return (
       <Alert kind="warning">
-        <b>{selectedPlace.village_name}</b>{areaLabel && <> ({areaLabel})</>} has no survey data on the dashboard yet
+        <b>{selectedPlace.village_name}</b>{areaLabel && <> ({areaLabel})</>} has no inventory data on the dashboard yet
         {!!selectedPlace.population_2011 && <> · Census 2011 population {selectedPlace.population_2011.toLocaleString()}</>}.
-        {" "}Pick a village marked with survey data, or sign in as a village supervisor to submit this village&apos;s data.
+        {" "}Pick a village marked with modelled data, or sign in as a village supervisor to submit this village&apos;s data.
       </Alert>
     );
   }

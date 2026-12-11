@@ -32,7 +32,7 @@ const METRICS: { label: string; col: NumericKey; decimals: number; unit: string;
   { label: "Solid Waste Generation", col: "waste_monthly_kg", decimals: 0, unit: "kg/month", ramp: "browns", infoSlug: "solid_waste" },
   { label: "Total Livestock Count", col: "total_livestock", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
   { label: "Buffalo Population", col: "buffalo_count", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
-  { label: "Dairy Cattle / Cows", col: "cows_count", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
+  { label: "Cattle (all)", col: "cows_count", decimals: 0, unit: "head", ramp: "browns", infoSlug: "cattle_buffalo" },
 ];
 const TABLE_ROWS = [25, 50, 100, 0]; // 0 = all
 // Upper rank of each legend band; the last band runs to the end of the pool.

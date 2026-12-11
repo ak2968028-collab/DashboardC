@@ -18,7 +18,7 @@ export default function LivestockPage() {
       {(v) => {
         const activeYear = v.year ?? year;
         const rows: LivestockRow[] = [
-          { species: "Dairy Cattle / Cows", count: v.cows_count, factor: "980.0 kg CO₂e/hd/yr", co2e: v.cattle_co2e_t_yr, slug: "cattle_buffalo" },
+          { species: "Cattle (all)", count: v.cows_count, factor: "980.0 kg CO₂e/hd/yr", co2e: v.cattle_co2e_t_yr, slug: "cattle_buffalo" },
           { species: "Buffalo (Indian Riverine/Swamp)", count: v.buffalo_count, factor: "1,596.0 kg CO₂e/hd/yr", co2e: v.buffalo_co2e_t_yr, slug: "cattle_buffalo" },
           { species: "Goats (Caprine)", count: v.goats_count, factor: "145.6 kg CO₂e/hd/yr", co2e: v.goats_count != null ? (v.goats_count * 145.6) / 1000 : null, slug: "goats" },
           { species: "Sheep (Ovine)", count: v.sheep_count, factor: "145.6 kg CO₂e/hd/yr", co2e: v.sheep_count != null ? (v.sheep_count * 145.6) / 1000 : null, slug: "sheep" },
@@ -40,7 +40,7 @@ export default function LivestockPage() {
               </Alert>
             )}
             <Grid cols={5}>
-              <Stat label="Dairy Cattle / Cows" value={v.cows_count != null ? `${fmtOpt(v.cows_count)} head` : "No data"} infoSlug="cattle_buffalo" />
+              <Stat label="Cattle (all)" value={v.cows_count != null ? `${fmtOpt(v.cows_count)} head` : "No data"} infoSlug="cattle_buffalo" />
               <Stat label="Buffalo" value={v.buffalo_count != null ? `${fmtOpt(v.buffalo_count)} head` : "No data"} infoSlug="cattle_buffalo" />
               <Stat label="Goats (Caprine)" value={v.goats_count != null ? `${fmtOpt(v.goats_count)} head` : "No data"} infoSlug="goats" />
               <Stat label="Sheep (Ovine)" value={v.sheep_count != null ? `${fmtOpt(v.sheep_count)} head` : "No data"} infoSlug="sheep" />
@@ -50,7 +50,7 @@ export default function LivestockPage() {
               <Card title={`Livestock Herd Composition (${v.village_name}, ${activeYear})`} infoSlug="cattle_buffalo">
                 <SimpleBarChart
                   data={[
-                    { species: "Cattle / Cows", count: num(v.cows_count) },
+                    { species: "Cattle (all)", count: num(v.cows_count) },
                     { species: "Buffalo", count: num(v.buffalo_count) },
                     { species: "Goats", count: num(v.goats_count) },
                     { species: "Sheep", count: num(v.sheep_count) },

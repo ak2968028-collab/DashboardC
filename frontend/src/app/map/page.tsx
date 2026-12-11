@@ -85,12 +85,15 @@ export default function MapPage() {
     states,
     districts,
     subdistricts,
+    blocks,
     stateCode,
     districtCode,
     subdistrictCode,
+    blockName,
     setStateCode,
     setDistrictCode,
     setSubdistrictCode,
+    setBlockName,
     areaLabel,
     placeOptions,
     selectedCode,
@@ -151,8 +154,8 @@ export default function MapPage() {
   const [zoomRequest, setZoomRequest] = useState<{ target: "district" | "village"; seq: number } | null>(null);
 
   const areaFilter = useMemo(
-    () => (subdistrictCode ? { label: areaLabel, codes: new Set(filteredVillages.map((x) => x.village_code)) } : null),
-    [subdistrictCode, areaLabel, filteredVillages]
+    () => ((blockName || subdistrictCode) ? { label: areaLabel, codes: new Set(filteredVillages.map((x) => x.village_code)) } : null),
+    [blockName, subdistrictCode, areaLabel, filteredVillages]
   );
 
   const toggleSection = (key: keyof typeof openSections) =>
@@ -168,6 +171,7 @@ export default function MapPage() {
 
   const resetWorkbench = () => {
     setSubdistrictCode(null);
+    setBlockName(null);
     setMetricIdx(0);
     setBaseMap("topo");
     setShowDistrictBoundary(true);
@@ -422,17 +426,30 @@ export default function MapPage() {
                         </label>
 
                         <label className="scalgo-field">
-                          <span>Sub-district / Block</span>
-                          <select
-                            value={subdistrictCode ?? ""}
-                            disabled={!districtCode}
-                            onChange={(e) => setSubdistrictCode(e.target.value ? Number(e.target.value) : null)}
-                          >
-                            <option value="">All sub-districts</option>
-                            {subdistricts.map((s) => (
-                              <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
-                            ))}
-                          </select>
+                          <span>Block / Urban unit</span>
+                          {blocks.length > 0 ? (
+                            <select
+                              value={blockName ?? ""}
+                              disabled={!districtCode}
+                              onChange={(e) => setBlockName(e.target.value || null)}
+                            >
+                              <option value="">{blocks.length === 9 ? "All blocks (8 + Sadar)" : `All blocks (${blocks.length})`}</option>
+                              {blocks.map((b) => (
+                                <option key={b} value={b}>{b}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <select
+                              value={subdistrictCode ?? ""}
+                              disabled={!districtCode}
+                              onChange={(e) => setSubdistrictCode(e.target.value ? Number(e.target.value) : null)}
+                            >
+                              <option value="">All sub-districts</option>
+                              {subdistricts.map((s) => (
+                                <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
+                              ))}
+                            </select>
+                          )}
                         </label>
 
                         <label className="scalgo-field">
@@ -824,7 +841,7 @@ export default function MapPage() {
                       <ul className="scalgo-factor-list">
                         <li><b>LPG:</b> 2.984 kg CO₂e/kg <InfoTag slug="lpg" compact /></li>
                         <li><b>Firewood:</b> 1.747 kg CO₂e/kg <InfoTag slug="firewood" compact /></li>
-                        <li><b>Electricity:</b> 0.820 (CEA v20: 0.727) kg/kWh <InfoTag slug="electricity" compact /></li>
+                        <li><b>Electricity:</b> 0.820 project assumption (CEA v20: 0.727) kg/kWh <InfoTag slug="electricity" compact /></li>
                         <li><b>Transport:</b> 2.310 kg CO₂e/litre <InfoTag slug="transport" compact /></li>
                         <li><b>Solid Waste:</b> 0.450 kg CO₂e/kg <InfoTag slug="solid_waste" compact /></li>
                         <li><b>Livestock:</b> Cattle 980 · Buffalo 1,596 · Goat/Sheep 145.6 <InfoTag slug="cattle_buffalo" compact /></li>
@@ -834,7 +851,7 @@ export default function MapPage() {
                 ) : (
                   <div className="scalgo-empty-inspector">
                     <p>
-                      Select a surveyed village on the map to inspect its IPCC Tier-1 Greenhouse Gas accounting and sectoral emission breakdown.
+                      Select a village on the map to inspect its IPCC Tier-1 Greenhouse Gas accounting and sectoral emission breakdown.
                     </p>
                     <div className="scalgo-empty-icons" aria-hidden>
                       <span><Leaf size={18} /></span>
@@ -1234,7 +1251,7 @@ export default function MapPage() {
 
                     {sectorKey === "livestock" && (() => {
                       const animals = [
-                        { species: "Dairy Cattle / Cows", count: num(v.cows_count), color: "#4e342e" },
+                        { species: "Cattle (all)", count: num(v.cows_count), color: "#4e342e" },
                         { species: "Buffalo (Riverine/Swamp)", count: num(v.buffalo_count), color: "#d84315" },
                         { species: "Goats (Caprine)", count: num(v.goats_count), color: "#ffb300" },
                         { species: "Sheep (Ovine)", count: num(v.sheep_count), color: "#8d6e63" },
@@ -1248,7 +1265,7 @@ export default function MapPage() {
                           </div>
                           <div className="scalgo-kpi-grid">
                             <div className="scalgo-kpi-tile accent-green"><span className="info-label-row">Total Livestock <InfoTag slug="cattle_buffalo" compact /></span><b>{fmtOpt(v.total_livestock)}</b></div>
-                            <div className="scalgo-kpi-tile"><span className="info-label-row">Dairy Cattle <InfoTag slug="cattle_buffalo" compact /></span><b>{fmtOpt(v.cows_count)}</b></div>
+                            <div className="scalgo-kpi-tile"><span className="info-label-row">Cattle (all) <InfoTag slug="cattle_buffalo" compact /></span><b>{fmtOpt(v.cows_count)}</b></div>
                             <div className="scalgo-kpi-tile"><span className="info-label-row">Buffalo <InfoTag slug="cattle_buffalo" compact /></span><b>{fmtOpt(v.buffalo_count)}</b></div>
                             <div className="scalgo-kpi-tile"><span className="info-label-row">Goats / Sheep <InfoTag slug="goats" compact /></span><b>{v.goats_count != null ? `${fmtOpt(v.goats_count)} / ${fmtOpt(v.sheep_count)}` : "No data"}</b></div>
                           </div>
@@ -1275,7 +1292,7 @@ export default function MapPage() {
                 ) : (
                   <div className="scalgo-empty-inspector">
                     <p>
-                      Select a surveyed village on the map to inspect its 6 sectoral activity profiles (Demography, Land &amp; Water, Energy, Transport, Waste, Livestock).
+                      Select a village on the map to inspect its 6 sectoral activity profiles (Demography, Land &amp; Water, Energy, Transport, Waste, Livestock).
                     </p>
                     <div className="scalgo-empty-icons" aria-hidden>
                       <span><Layers size={18} /></span>

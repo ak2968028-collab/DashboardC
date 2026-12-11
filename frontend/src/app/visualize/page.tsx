@@ -144,12 +144,15 @@ interface LabLocationProps {
   states: { state_code: number; state_name: string }[];
   districts: { district_code: number; district_name: string }[];
   subdistricts: { subdistrict_code: number; subdistrict_name: string }[];
+  blocks: string[];
   stateCode: number | null;
   districtCode: number | null;
   subdistrictCode: number | null;
+  blockName: string | null;
   setStateCode: (code: number | null) => void;
   setDistrictCode: (code: number | null) => void;
   setSubdistrictCode: (code: number | null) => void;
+  setBlockName: (name: string | null) => void;
   areaLabel: string;
   surveyedVillages: Village[];
   allVillages: Village[];
@@ -169,6 +172,7 @@ export default function VisualizePage() {
   const [stateCode, setState] = useState<number | null>(DEFAULT_STATE);
   const [districtCode, setDistrict] = useState<number | null>(DEFAULT_DISTRICT);
   const [subdistrictCode, setSubdistrict] = useState<number | null>(null);
+  const [blockName, setBlockName] = useState<string | null>(null);
   const [selectedCode, setSelectedCode] = useState<string>(DEFAULT_VILLAGE);
 
   const { data: states = [] } = useStates(true);
@@ -198,19 +202,39 @@ export default function VisualizePage() {
 
   const districtName = districts.find((d) => d.district_code === districtCode)?.district_name;
   const subdistrictName = subdistricts.find((s) => s.subdistrict_code === subdistrictCode)?.subdistrict_name;
-  const areaLabel = subdistrictCode
-    ? [subdistrictName, districtName].filter(Boolean).join(", ")
-    : districtName ?? states.find((s) => s.state_code === stateCode)?.state_name ?? "";
+  const blocks = useMemo(() => {
+    if (!districtCode) return [];
+    const set = new Set<string>();
+    for (const v of allVillages) {
+      if (districtName && !sameName(v.district, districtName)) continue;
+      if (v.block_name) set.add(v.block_name);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [allVillages, districtCode, districtName]);
+
+  useEffect(() => {
+    if (blockName !== null && blocks.length && !blocks.includes(blockName)) {
+      setBlockName(null);
+    }
+  }, [blocks, blockName]);
+
+  const areaLabel = blockName
+    ? [blockName, districtName].filter(Boolean).join(", ")
+    : subdistrictCode
+      ? [subdistrictName, districtName].filter(Boolean).join(", ")
+      : districtName ?? states.find((s) => s.state_code === stateCode)?.state_name ?? "";
 
   const censusCodes = useMemo(() => new Set((census.data ?? []).map((c) => c.village_code)), [census.data]);
   const surveyedInArea = useMemo(() => {
     if (!districtCode) return allVillages;
     if (census.isLoading) return [];
     return allVillages.filter(
-      (v) => censusCodes.has(v.village_code)
-        || (sameName(v.district, districtName) && (!subdistrictCode || sameName(v.subdistrict, subdistrictName))),
+      (v) =>
+        (censusCodes.has(v.village_code)
+          || (sameName(v.district, districtName) && (!subdistrictCode || sameName(v.subdistrict, subdistrictName))))
+        && (!blockName || sameName(v.block_name, blockName)),
     );
-  }, [allVillages, censusCodes, census.isLoading, districtCode, districtName, subdistrictCode, subdistrictName]);
+  }, [allVillages, censusCodes, census.isLoading, districtCode, districtName, subdistrictCode, subdistrictName, blockName]);
 
   // If the selected block/district has surveyed villages, keep the active 3D village inside it.
   const activeCode = useMemo(() => {
@@ -226,8 +250,8 @@ export default function VisualizePage() {
   if (fetchedVillage) lastVillageRef.current = fetchedVillage;
   const village = fetchedVillage ?? lastVillageRef.current;
 
-  const setStateCode = (code: number | null) => { setState(code); setDistrict(null); setSubdistrict(null); };
-  const setDistrictCode = (code: number | null) => { setDistrict(code); setSubdistrict(null); };
+  const setStateCode = (code: number | null) => { setState(code); setDistrict(null); setSubdistrict(null); setBlockName(null); };
+  const setDistrictCode = (code: number | null) => { setDistrict(code); setSubdistrict(null); setBlockName(null); };
 
   useEffect(() => {
     if (allVillages.length && !allVillages.some((v) => v.village_code === selectedCode)) {
@@ -247,12 +271,15 @@ export default function VisualizePage() {
       states={states}
       districts={districts}
       subdistricts={subdistricts}
+      blocks={blocks}
       stateCode={stateCode}
       districtCode={districtCode}
       subdistrictCode={subdistrictCode}
+      blockName={blockName}
       setStateCode={setStateCode}
       setDistrictCode={setDistrictCode}
       setSubdistrictCode={setSubdistrict}
+      setBlockName={setBlockName}
       areaLabel={areaLabel}
       surveyedVillages={surveyedInArea}
       allVillages={allVillages}
@@ -267,12 +294,15 @@ function CarbonLab({
   states,
   districts,
   subdistricts,
+  blocks,
   stateCode,
   districtCode,
   subdistrictCode,
+  blockName,
   setStateCode,
   setDistrictCode,
   setSubdistrictCode,
+  setBlockName,
   areaLabel,
   surveyedVillages,
   allVillages,
@@ -489,17 +519,30 @@ function CarbonLab({
                           </select>
                         </label>
                         <label className="scalgo-field">
-                          <span>Sub-district / Block</span>
-                          <select
-                            value={subdistrictCode ?? ""}
-                            disabled={!districtCode}
-                            onChange={(e) => setSubdistrictCode(e.target.value ? Number(e.target.value) : null)}
-                          >
-                            <option value="">All sub-districts</option>
-                            {subdistricts.map((s) => (
-                              <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
-                            ))}
-                          </select>
+                          <span>Block / Urban unit</span>
+                          {blocks.length > 0 ? (
+                            <select
+                              value={blockName ?? ""}
+                              disabled={!districtCode}
+                              onChange={(e) => setBlockName(e.target.value || null)}
+                            >
+                              <option value="">{blocks.length === 9 ? "All blocks (8 + Sadar)" : `All blocks (${blocks.length})`}</option>
+                              {blocks.map((b) => (
+                                <option key={b} value={b}>{b}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <select
+                              value={subdistrictCode ?? ""}
+                              disabled={!districtCode}
+                              onChange={(e) => setSubdistrictCode(e.target.value ? Number(e.target.value) : null)}
+                            >
+                              <option value="">All sub-districts</option>
+                              {subdistricts.map((s) => (
+                                <option key={s.subdistrict_code} value={s.subdistrict_code}>{s.subdistrict_name}</option>
+                              ))}
+                            </select>
+                          )}
                         </label>
                         <label className="scalgo-field">
                           <span>Inventory Year</span>
@@ -526,7 +569,7 @@ function CarbonLab({
                               ))
                             ) : (
                               <>
-                                <option value="" disabled>No surveyed villages in this filter</option>
+                                <option value="" disabled>No inventory units in this filter</option>
                                 {allVillages.map((v) => (
                                   <option key={v.village_code} value={v.village_code}>
                                     {v.village_name} ({v.block_name})
@@ -538,7 +581,7 @@ function CarbonLab({
                         </label>
                         {districtCode && surveyedVillages.length === 0 && (
                           <div style={{ fontSize: 11.5, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 6, padding: "6px 8px" }}>
-                            No surveyed villages in {areaLabel || "this filter"} yet. Choose any surveyed village above.
+                            No inventory units in {areaLabel || "this filter"} yet. Choose any village above.
                           </div>
                         )}
                       </div>

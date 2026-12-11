@@ -19,7 +19,7 @@ export default function AdvancedReportPage() {
         A detailed planning PDF accessible only to <b>Admin and Supervisor (Pradhan)</b> accounts after login.
         Its purpose is to help the village <b>plan</b> (which sources to tackle first in the Gram Panchayat Development Plan),{" "}
         <b>compare</b> itself with its block and the district, <b>act</b> (savings from realistic cuts, practical actions and schemes) and{" "}
-        <b>track</b> progress after updating the survey data on the dashboard.
+        <b>track</b> progress after updating the village data on the dashboard.
       </p>
       {!ready ? (
         <CarbonLoader label="Checking login…" />

@@ -570,10 +570,11 @@ class Toolbox:
             overview, ov_vis = await self.district_overview()
             t = overview["totals"]
             scope = "Varanasi district"
-            subtitle = f"All {t.get('total_villages', 0):,.0f} surveyed villages. Generated {date.today():%d %b %Y}."
-            stats = [("Villages", f"{t.get('total_villages', 0):,.0f}"), ("Population", f"{t.get('total_population', 0):,.0f}"),
+            per_capita = (t["total_co2e_t_yr"] * 1000.0 / t["total_population"]) if t.get("total_population") else t.get("mean_per_capita_co2e_kg_yr", 0)
+            subtitle = f"All {t.get('total_villages', 0):,.0f} inventory units (8 CD blocks + Sadar). Generated {date.today():%d %b %Y}."
+            stats = [("Villages / units", f"{t.get('total_villages', 0):,.0f}"), ("Population", f"{t.get('total_population', 0):,.0f}"),
                      ("Total emissions", f"{t.get('total_co2e_t_yr', 0):,.1f} t CO2e/yr"),
-                     ("Mean per capita", f"{t.get('mean_per_capita_co2e_kg_yr', 0):,.1f} kg CO2e/person/yr")]
+                     ("Per capita (district total)", f"{per_capita:,.1f} kg CO2e/person/yr")]
             stats += [(f"  {x['sector']}", f"{x['t_co2e_yr']:,.1f} t CO2e/yr") for x in overview["sectors"]]
             villages = await self.villages()
             thematic = self._map(key, villages, f"{label} ({unit}) - Varanasi district")

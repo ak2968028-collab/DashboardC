@@ -33,13 +33,18 @@ interface DashboardState {
   states: State[];
   districts: District[];
   subdistricts: Subdistrict[];
+  /** Block / urban unit names present in the selected district (e.g. 8 CD blocks + Sadar). */
+  blocks: string[];
   stateCode: number | null;
   districtCode: number | null;
   /** null = all sub-districts of the district. */
   subdistrictCode: number | null;
+  /** null = all blocks / urban units of the district. */
+  blockName: string | null;
   setStateCode: (code: number | null) => void;
   setDistrictCode: (code: number | null) => void;
   setSubdistrictCode: (code: number | null) => void;
+  setBlockName: (name: string | null) => void;
   /** "Sadar, Varanasi" style name of the selected area. */
   areaLabel: string;
 
@@ -88,6 +93,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [stateCode, setState] = useState<number | null>(DEFAULT_STATE);
   const [districtCode, setDistrict] = useState<number | null>(DEFAULT_DISTRICT);
   const [subdistrictCode, setSubdistrict] = useState<number | null>(null);
+  const [blockName, setBlockName] = useState<string | null>(null);
   const [selectedCode, setSelectedCode] = useState<string>(DEFAULT_VILLAGE);
   const [showCodes, setShowCodes] = useState(false);
   const [restored, setRestored] = useState(false);
@@ -104,6 +110,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setState(saved.state ?? null);
         setDistrict(saved.district ?? null);
         setSubdistrict(saved.subdistrict ?? null);
+        setBlockName(typeof saved.blockName === "string" ? saved.blockName : null);
       }
       if (saved?.village) setSelectedCode(saved.village);
       if (typeof saved?.showCodes === "boolean") setShowCodes(saved.showCodes);
@@ -116,10 +123,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (!restored) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        state: stateCode, district: districtCode, subdistrict: subdistrictCode, village: selectedCode, showCodes, year,
+        state: stateCode, district: districtCode, subdistrict: subdistrictCode, blockName, village: selectedCode, showCodes, year,
       }));
     } catch {}
-  }, [restored, stateCode, districtCode, subdistrictCode, selectedCode, showCodes, year]);
+  }, [restored, stateCode, districtCode, subdistrictCode, blockName, selectedCode, showCodes, year]);
 
   const { data: states = [] } = useStates(true);
   const { data: districts = [] } = useDistricts(stateCode, true);
@@ -149,17 +156,36 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const districtName = districts.find((d) => d.district_code === districtCode)?.district_name;
   const subdistrictName = subdistricts.find((s) => s.subdistrict_code === subdistrictCode)?.subdistrict_name;
-  const areaLabel = subdistrictCode
-    ? [subdistrictName, districtName].filter(Boolean).join(", ")
-    : districtName ?? states.find((s) => s.state_code === stateCode)?.state_name ?? "";
+  const blocks = useMemo(() => {
+    if (!districtCode) return [];
+    const set = new Set<string>();
+    for (const v of allVillages) {
+      if (districtName && !same(v.district, districtName)) continue;
+      if (v.block_name) set.add(v.block_name);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [allVillages, districtCode, districtName]);
 
-  // Surveyed villages in the area: by census code, or by name for the few towns outside the census village list.
+  useEffect(() => {
+    if (blockName !== null && blocks.length && !blocks.includes(blockName)) {
+      setBlockName(null);
+    }
+  }, [blocks, blockName]);
+
+  const areaLabel = blockName
+    ? [blockName, districtName].filter(Boolean).join(", ")
+    : subdistrictCode
+      ? [subdistrictName, districtName].filter(Boolean).join(", ")
+      : districtName ?? states.find((s) => s.state_code === stateCode)?.state_name ?? "";
+
+  // Surveyed / modelled villages in the area: by census code, or by name for units outside the census village list.
   const censusCodes = useMemo(() => new Set((census.data ?? []).map((c) => c.village_code)), [census.data]);
   const filteredVillages = useMemo(() => {
     if (!districtCode) return [];
-    return allVillages.filter((v) => censusCodes.has(v.village_code)
-      || (same(v.district, districtName) && (!subdistrictCode || same(v.subdistrict, subdistrictName))));
-  }, [allVillages, censusCodes, districtCode, districtName, subdistrictCode, subdistrictName]);
+    return allVillages.filter((v) =>
+      (censusCodes.has(v.village_code) || (same(v.district, districtName) && (!subdistrictCode || same(v.subdistrict, subdistrictName))))
+      && (!blockName || same(v.block_name, blockName)));
+  }, [allVillages, censusCodes, districtCode, districtName, subdistrictCode, subdistrictName, blockName]);
 
   // Only list villages that actually have data on the dashboard (including newly approved/imported villages).
   const placeOptions = useMemo<PlaceOption[]>(() => {
@@ -192,11 +218,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const surveyed = allVillages.some((v) => v.village_code === effectiveCode);
   const { data: activeVillage } = useVillage(surveyed ? effectiveCode : null, year);
 
-  const setStateCode = (code: number | null) => { setState(code); setDistrict(null); setSubdistrict(null); };
-  const setDistrictCode = (code: number | null) => { setDistrict(code); setSubdistrict(null); };
+  const setStateCode = (code: number | null) => { setState(code); setDistrict(null); setSubdistrict(null); setBlockName(null); };
+  const setDistrictCode = (code: number | null) => { setDistrict(code); setSubdistrict(null); setBlockName(null); };
 
   const selectVillage = useCallback((code: string) => {
     setSelectedCode(code);
+    setBlockName(null);
     fetchCensusVillage(code)
       .then((c) => { setState(c.state_code); setDistrict(c.district_code); setSubdistrict(c.subdistrict_code); })
       // Not in the census list (a town): show its whole district instead.
@@ -211,12 +238,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         states,
         districts,
         subdistricts,
+        blocks,
         stateCode,
         districtCode,
         subdistrictCode,
+        blockName,
         setStateCode,
         setDistrictCode,
         setSubdistrictCode: setSubdistrict,
+        setBlockName,
         areaLabel,
         placeOptions,
         placesLoading: census.isLoading,

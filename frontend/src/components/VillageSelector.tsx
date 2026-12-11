@@ -237,13 +237,13 @@ export function VillageCombobox({
 
 function AreaSelect({ label, value, options, placeholder, allLabel, disabled, onChange }: {
   label: string;
-  value: number | null;
-  options: { code: number; name: string }[];
+  value: string | number | null;
+  options: { code: string | number; name: string }[];
   placeholder: string;
   /** Offer an "all" choice (value null) instead of a placeholder. */
   allLabel?: string;
   disabled?: boolean;
-  onChange: (code: number | null) => void;
+  onChange: (code: string | null) => void;
 }) {
   const id = useId();
   return (
@@ -251,7 +251,7 @@ function AreaSelect({ label, value, options, placeholder, allLabel, disabled, on
       <label className="combo-label" htmlFor={id}>{label}</label>
       <div className="combo-control">
         <MapPin size={16} className="combo-icon" aria-hidden />
-        <select id={id} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+        <select id={id} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value || null)}>
           {allLabel ? <option value="">{allLabel}</option> : <option value="" disabled>{placeholder}</option>}
           {options.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
         </select>
@@ -349,7 +349,7 @@ function PlaceCombobox({ inputRef }: { inputRef: RefObject<HTMLInputElement | nu
         />
         {selected && !open && (
           <span className={`combo-chip ${selected.survey ? "" : "muted"}`}>
-            {selected.survey ? "Survey data" : "No data yet"}{showCodes && <> · {selected.village_code}</>}
+            {selected.survey ? "Modelled data" : "No data yet"}{showCodes && <> · {selected.village_code}</>}
           </span>
         )}
         {open && query ? (
@@ -391,7 +391,7 @@ function PlaceCombobox({ inputRef }: { inputRef: RefObject<HTMLInputElement | nu
                       {p.survey ? (
                         <><span className="opt-block">{p.survey.block_name}</span><span>{fmt(p.survey.total_residents)} residents</span></>
                       ) : (
-                        <span>No survey data{p.population_2011 ? ` · ${p.population_2011.toLocaleString()} people (2011)` : ""}</span>
+                        <span>No inventory data{p.population_2011 ? ` · ${p.population_2011.toLocaleString()} people (2011)` : ""}</span>
                       )}
                       {showCodes && <code className="opt-code"><Highlight text={p.village_code} query={query.trim()} /></code>}
                     </span>
@@ -445,8 +445,8 @@ export function CensusCode({ code, tone = "light" }: { code: string; tone?: "lig
 /** State > District > Sub-district > Village selection bar shown above the dashboard pages. */
 export function VillageToolbar() {
   const {
-    states, districts, subdistricts, stateCode, districtCode, subdistrictCode,
-    setStateCode, setDistrictCode, setSubdistrictCode, year, setYear, availableYears,
+    states, districts, subdistricts, blocks, stateCode, districtCode, subdistrictCode, blockName,
+    setStateCode, setDistrictCode, setSubdistrictCode, setBlockName, year, setYear, availableYears,
   } = useDashboard();
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -466,13 +466,22 @@ export function VillageToolbar() {
   return (
     <section className="toolbar" aria-label="Choose state, district, sub-district and village">
       <div className="toolbar-area">
-        <AreaSelect label="State" value={stateCode} placeholder="Select state…" onChange={setStateCode}
+        <AreaSelect label="State" value={stateCode} placeholder="Select state…"
+          onChange={(v) => setStateCode(v ? Number(v) : null)}
           options={states.map((s) => ({ code: s.state_code, name: s.state_name }))} />
         <AreaSelect label="District" value={districtCode} placeholder="Select district…" disabled={!stateCode}
-          onChange={setDistrictCode} options={districts.map((d) => ({ code: d.district_code, name: d.district_name }))} />
-        <AreaSelect label="Sub-district" value={subdistrictCode} placeholder="" allLabel="All sub-districts"
-          disabled={!districtCode} onChange={setSubdistrictCode}
-          options={subdistricts.map((s) => ({ code: s.subdistrict_code, name: s.subdistrict_name }))} />
+          onChange={(v) => setDistrictCode(v ? Number(v) : null)}
+          options={districts.map((d) => ({ code: d.district_code, name: d.district_name }))} />
+        {blocks.length > 0 ? (
+          <AreaSelect label="Block" value={blockName} placeholder=""
+            allLabel={blocks.length === 9 ? "All blocks (8 + Sadar)" : `All blocks (${blocks.length})`}
+            disabled={!districtCode} onChange={setBlockName}
+            options={blocks.map((b) => ({ code: b, name: b }))} />
+        ) : (
+          <AreaSelect label="Sub-district" value={subdistrictCode} placeholder="" allLabel="All sub-districts"
+            disabled={!districtCode} onChange={(v) => setSubdistrictCode(v ? Number(v) : null)}
+            options={subdistricts.map((s) => ({ code: s.subdistrict_code, name: s.subdistrict_name }))} />
+        )}
         <label className="field area-select area-year-select">
           <span>Year</span>
           <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
